@@ -189,3 +189,5 @@ questions for each variant.
 ## License
 
 No license has been chosen. The optional proof build fetches libtalos_voleith (AGPL-3.0-only).
+`hdshrincs/vendor/shrincs.py` is the SHRINCS reference code from bitcoin/bips#2407 at `7bfbd44`,
+unmodified, under CC0-1.0 OR MIT.
