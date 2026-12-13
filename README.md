@@ -3,7 +3,7 @@
 **BIP32-style watch-only address derivation for hash-based signatures.**
 
 A [BIP32](https://bips.dev/32/) extended public key (xpub) lets a watch-only wallet derive
-non-hardened child public keys without the signer. [SHRINCS](https://github.com/SHRINCS/shrincs-bip)
+non-hardened child public keys without the signer. [SHRINCS](https://github.com/bitcoin/bips/pull/2407)
 lacks the elliptic-curve operations that make this possible.
 
 HD-SHRINCS separates **address derivation** from **signing capacity**. A view key lets
@@ -178,6 +178,9 @@ questions for each variant.
 - [Run the experiments](docs/RUN.md) lists all seven examples, the tests and the optional proof build.
 - [Specification](docs/SPEC.md) gives the byte layouts. [Research notes](docs/research/NOTES.md)
   record earlier designs and review history.
+- The [SHRINCS draft BIP](https://github.com/bitcoin/bips/pull/2407), as submitted to bitcoin/bips,
+  at head `7bfbd44`: specification `bip-XXXX.md`, reference code `bip-XXXX/impl/shrincs.py`, state
+  guide `bip-XXXX/docs/state.md`. The text was staged at [SHRINCS/shrincs-bip](https://github.com/SHRINCS/shrincs-bip).
 
 ## License
 
