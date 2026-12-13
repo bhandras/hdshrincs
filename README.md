@@ -15,7 +15,9 @@ part. HD-SHRINCS gives a watch-only party a view key of `49 + 16N` bytes. From i
 32-byte destinations without the signer, as many as the index space allows (2^32 in the
 prototype). Spends are unlinkable to anyone without the view key. A normal spend is a 663-byte witness and uses only hashing. When the pool of one-time anchors
 runs out, or signing state is lost, the signer uses a stateless 4,395-byte fallback based on a
-zero-knowledge proof. Several fallback inputs of one wallet can share one proof.
+zero-knowledge proof. Several fallback inputs of one wallet can share one proof. A second mode, hash-only,
+replaces the proof with a SHRINCS stateless signature (5,866-byte fallback witness, SHA-256 only).
+See "Hash-only mode".
 
 ## FAQ
 
@@ -29,22 +31,29 @@ this: only the signer can make a new public key.
 
 **Does it need its own soft fork?**
 
-No. Normal spends need only what any SHRINCS deployment on P2MR needs.
+No. The scheme has a mode that needs nothing beyond P2MR, a SHRINCS signature opcode and the
+stack element limit. That mode is implemented (`hdshrincs/hashonly.py`, see "Hash-only mode").
 
 | Needed for | Consensus change | Specific to this scheme? |
 |---|---|---|
-| Normal spends | P2MR outputs (BIP 360, draft) | No |
-| Normal spends | A SHRINCS signature opcode. Neither draft defines one yet | No |
-| Normal spends | Stack elements above 520 bytes, as any hash-based signature needs | No |
-| Unlinkable fallback (optional) | An opcode that checks the fallback proof | Yes |
+| Normal spends, both modes | P2MR outputs (BIP 360, draft) | No |
+| Normal spends, both modes | A SHRINCS signature opcode. Neither draft defines one yet | No |
+| Normal spends, both modes | Stack elements above 520 bytes, as any hash-based signature needs | No |
+| Hash-only fallback | Nothing more. The fallback is a SHRINCS stateless signature | No |
+| Proof fallback (optional, unlinkable) | An opcode that checks the fallback proof | Yes |
 
 The derivation itself is a wallet standard, like BIP32. Nodes never see it. To a node, a normal
 spend is a script-path spend with an ordinary SHRINCS key in the leaf.
 
 **What if the proof opcode never ships?**
 
-Then the fallback leaf holds a plain hash-based key instead. The normal path is unchanged. The cost:
-fallback spends of one wallet link to each other. This repo implements the proof fallback only.
+Use hash-only mode. It is implemented (`hdshrincs/hashonly.py`, `examples/06_hash_only.py`). The
+fallback leaf is a SHRINCS key and the normal path is unchanged. The cost:
+
+- The fallback witness is 5,866 bytes, against 4,419 for the proof.
+- Two fallback spends link to each other when they use the same one of the wallet's `M` stateless
+  keys. They never link to a fast spend.
+- The view key is `37 + 16(N + M)` bytes.
 
 **What if the soft fork ships no SHRINCS opcode at all?**
 
@@ -62,13 +71,16 @@ that day:
 - Each backup spend is a stateless signature of several KB (5,777 bytes with SHRINCS).
 - An EC xpub gives a quantum attacker every child private key. Every xpub handed to a server
   becomes a spend key.
+- Hash-only mode with `M = 1` is that design plus a post-quantum everyday path. Larger `M` splits
+  the backup spends into `M` unlinkable groups.
 
 This scheme is for that period: post-quantum everyday spends that stay watch-only derivable and
 unlinkable.
 
 **What does a spend cost?**
 
-Per input, serialized witness. The first and last two rows are measured (`examples/05_p2mr.py`).
+Per input, serialized witness. All rows except the plain SHRINCS row are measured
+(`examples/05_p2mr.py`, `examples/06_hash_only.py`).
 
 | Input | Witness bytes | vbytes |
 |---|---:|---:|
@@ -77,6 +89,7 @@ Per input, serialized witness. The first and last two rows are measured (`exampl
 | HD-SHRINCS normal spend on P2MR | 733 | 224.25 |
 | HD-SHRINCS normal spend on P2MR, w = 256 anchors | 477 | 160.25 |
 | HD-SHRINCS proof fallback on P2MR | 4,419 | 1,145.75 |
+| HD-SHRINCS hash-only fallback on P2MR | 5,866 | 1,507.50 |
 
 HD costs 128 bytes per spend on P2MR: four 32-byte hashes in the control block.
 
@@ -94,6 +107,7 @@ parameter set that is not in the SHRINCS draft.
 **Which cryptography does it rely on?**
 
 - Normal spends: SHA-256 only, the same as SHRINCS.
+- Hash-only mode: SHA-256 only, on both paths.
 - Proof fallback: also AES-128 and a VOLE-in-the-Head proof. One of the AES assumptions is not
   standard (see Status).
 - No elliptic curves, no lattices.
@@ -218,6 +232,8 @@ A shared proof links its inputs to each other. Spending them in one transaction 
 python3 tests/test_pool.py     # fast path, no dependencies
 python3 tests/test_bitcoin.py  # Bitcoin helpers
 python3 tests/test_p2mr.py     # P2MR encoding
+python3 tests/test_hashonly.py # hash-only mode, no dependencies
+python3 examples/06_hash_only.py
 ./build.sh                     # builds libtalos_voleith at a pinned commit; needs git, cmake, a C compiler
 python3 tests/test_pool.py     # now also runs the fallback path
 
@@ -237,6 +253,7 @@ for `F`, so addresses differ from a built run.
 | `examples/03_restore_and_fallback.py` | A seed-only restore must use the stateless fallback. |
 | `examples/04_chain_observer.py` | What a chain observer can and cannot link. |
 | `examples/05_p2mr.py` | The same addresses as P2MR (BIP 360) script trees with hypothetical opcodes. Witness stack items, fee bump, fallback, size table. |
+| `examples/06_hash_only.py` | Hash-only mode. Fast spend, then stateless spends from a seed-only restore, which spends link, and a size table. Needs no `./build.sh`. |
 
 Bitcoin helpers live in `hdshrincs/bitcoin.py`, tested by `tests/test_bitcoin.py`.
 
@@ -247,11 +264,13 @@ Bitcoin helpers live in `hdshrincs/bitcoin.py`, tested by `tests/test_bitcoin.py
 | `hdshrincs/pool.py` | The scheme: view key, addresses, signer, both verifiers. |
 | `hdshrincs/bitcoin.py` | Bitcoin transaction helpers for the examples (hypothetical witness v2 output). |
 | `hdshrincs/p2mr.py` | P2MR (BIP 360) encoding of an address, with hypothetical opcodes. |
+| `hdshrincs/hashonly.py` | Hash-only mode: view key with `M` stateless roots, stateless fallback leaf, signer. |
+| `hdshrincs/stateless.py` | Stand-in for the SHRINCS stateless signature (draft parameters and sizes). |
 | `hdshrincs/zk/engine.py` | ctypes wrapper for the fallback proof. |
 | `hdshrincs/zk/proof.c` | The AES relation circuit on libtalos_voleith. |
 | `build.sh` | Fetches and builds libtalos_voleith, then `proof.c`, into `.deps/`. |
-| `tests/test_pool.py`, `tests/test_bitcoin.py`, `tests/test_p2mr.py` | Tests and size accounting. |
-| `examples/` | Five runnable examples. |
+| `tests/test_pool.py`, `tests/test_bitcoin.py`, `tests/test_p2mr.py`, `tests/test_hashonly.py` | Tests and size accounting. |
+| `examples/` | Six runnable examples. |
 | `lean/` | Lean 4 formalization. See `lean/README.md`. |
 | `paper/hdshrincs.pdf`, `paper/hdshrincs.tex` | The paper: scheme, model, theorems, evaluation, limits. |
 | `docs/SPEC.md` | Byte-level specification of the lab format. |
@@ -263,6 +282,19 @@ Bitcoin helpers live in `hdshrincs/bitcoin.py`, tested by `tests/test_bitcoin.py
 Scope of the theorems: one wallet, classical adversary, random-oracle model.
 
 **Tested.** Both anchor parameter sets (w = 16 and w = 256) pass the same fast-path tests.
+Hash-only mode (`tests/test_hashonly.py`, no proof library needed):
+
+- Stateless signature size (5,777 bytes), verification, rejection of changed message, key, root,
+  length and flipped bytes.
+- View key encode, decode and size.
+- Fast spend unchanged: 733 bytes, 749 after a fee bump, 477 with w = 256.
+- Fallback spend: stack `[5,777, 50, 33]`, 5,866 bytes witness, wrong message, wrong address and
+  tampered items rejected.
+- The two paths do not cross: a stateless signature fails in an option leaf, a stateful one fails
+  in the fallback leaf.
+- Linking: two spends on the same stateless key share its 32 key bytes, spends on different keys
+  share nothing, a fast spend shares nothing with a fallback spend.
+- A signer restored from seed and a signer with an empty pool both spend on the fallback.
 
 **Machine-checked in Lean.** Deterministic core only. See `lean/README.md`.
 
@@ -271,6 +303,12 @@ Scope of the theorems: one wallet, classical adversary, random-oracle model.
 - The pigeonhole: `N + 1` addresses over `N` anchors share one.
 - A projection identity for a fixed assignment of anchors (small, see `lean/README.md`).
 - Byte counts.
+
+**Not done for hash-only mode.**
+
+- No theorem is restated for it.
+- The unlinkability claim is the statement in "Hash-only mode", argued informally.
+- The stateless signature is a stand-in, not the SHRINCS reference code.
 
 **Not proved for the P2MR encoding.** The two theorems are stated for the native format. Only the
 tree-binding step is redone for P2MR.
@@ -360,6 +398,19 @@ What it costs:
 - It is not in the SHRINCS draft. An opcode would have to accept this parameter set.
 - No parameter-specific security analysis was done here (see Status).
 
+The SHRINCS draft names this lever (raise `WOTS_C_CHAIN_BITS`, which lowers `WOTS_C_CHAIN_COUNT`)
+and declines it. In its rationale for the parameters, it says the change would raise key generation
+and signing cost, and would raise worst-case verification cost per signature byte above that of
+the stateless component. Our numbers agree:
+
+| | w = 16 | w = 256 |
+|---|---:|---:|
+| Chain calls to verify | 240 | 2,040 |
+| Signature bytes | 548 | 292 |
+| Chain calls per signature byte | 0.44 | 7.0 |
+
+About 16 times more per signature byte.
+
 ## Relation to P2MR and the SPHINCS-backup HD proposal
 
 conduition's "Post Quantum HD Wallets with fallback SPHINCS keys" (bitcoindev, 28 March 2026) keeps
@@ -387,8 +438,108 @@ until spent by a per-address nonce in the leaf script.
 - BIP 342 limits stack elements to 520 bytes. A 548-byte signature and a 4,346-byte proof need that
   limit lifted or worked around, as any hash-based signature opcode would.
 - A Schnorr leaf can be added beside the fallback leaf without making the option path longer.
-- The fallback leaf can be either kind: a shared hash-based key (no new assumption, larger, links
-  fallback spends) or the proof used here (needs its own opcode).
+- The fallback leaf can be either kind: a SHRINCS stateless key (no new assumption, larger, links
+  fallback spends that share a key) or the proof (needs its own opcode). Both are implemented. See
+  "Hash-only mode".
+
+## Hash-only mode
+
+Source: `hdshrincs/hashonly.py`, `hdshrincs/stateless.py`. Tests: `tests/test_hashonly.py`. Example:
+`examples/06_hash_only.py`. Byte layout: `docs/SPEC.md`, "Hash-only mode on P2MR".
+
+The same P2MR addresses, with a SHRINCS key as the fallback leaf instead of a proof leaf. The
+consensus pieces are P2MR and one SHRINCS signature opcode (`OP_CHECKSHRINCS`, still hypothetical).
+No proof, no AES, no second opcode.
+
+The stateless signature is a stand-in, not the SHRINCS reference code. `hdshrincs/stateless.py` has
+the draft's stateless parameters and signature sizes (FORS k = 10 trees of height 13, hypertree of 5
+XMSS layers of height 9, WOTS-TW with w = 16). Address encodings and hash framing are simplified, and
+its signatures do not interoperate with SHRINCS. The draft's budget for this
+parameter set is 2^40 signatures per key.
+
+### The leaf
+
+Fallback leaf script, 50 bytes, the same template as an option leaf:
+
+`0x30 || pk_seed_m || stateless_root_m || blind_i || OP_CHECKSHRINCS`
+
+- It is a SHRINCS key with the stateful part disabled. The per-address blind sits in the
+  stateful-root slot. Nobody can make a stateful signature that recomputes to it.
+- An option leaf is the mirror image: the blind sits in the stateless-root slot.
+- The wallet has `M` stateless keys. Address `i` uses key `m = PRF(C, "slpick", i) mod M`.
+  `pk_seed_m = PRF(C, "slseed", m)[:16]`, `blind_i = PRF(C, "slblind", i)[:16]`.
+- View key: `K (1) || C (32) || N (2) || M (2) || N anchor roots || M stateless roots`, which is
+  `37 + 16(N + M)` bytes. No proof root.
+- `OP_CHECKSHRINCS` accepts either signature kind for the 48-byte key, as the draft's
+  `shrincs_verify` does. First signature byte `0xFF` is stateless: it is checked against the
+  stateless-root slot, with the stateful-root slot prepended to the message. Any other kind is
+  stateful and is checked against the stateful-root slot.
+
+### Spends
+
+| Spend | Stack | Serialized witness |
+|---|---|---:|
+| Fast | signature 548, script 50, control block 129 | 733 (477 with w = 256) |
+| Fallback | stateless signature 5,777, script 50, control block 33 | 5,866 |
+
+- The fast spend is unchanged.
+- The fallback spend needs no signing state. It works for a signer restored from seed and for an
+  address whose anchors are all used.
+
+### The two fallback leaves
+
+| | Proof leaf | SHRINCS stateless leaf |
+|---|---|---|
+| Fallback witness | 4,419 | 5,866 |
+| Assumptions | SHA-256, AES-128, VOLE-in-the-Head | SHA-256 only |
+| Opcodes beyond the SHRINCS signature check | one (`OP_CHECKHDPROOF`) | none |
+| Fallback spends link to each other | never | when they share one of the `M` keys |
+| View key | `49 + 16N` | `37 + 16(N + M)` |
+| Signing state needed | no | no |
+
+### Linking
+
+A fallback spend reveals `pk_seed_m` and the stateless root.
+
+| Spends | Linked? |
+|---|---|
+| Two fallback spends, same one of the `M` keys | yes |
+| Two fallback spends, different keys | no |
+| A fallback spend and a fast spend | never |
+
+With `F` fallback spends the expected number of linked pairs is `F(F-1)/(2M)`.
+
+| Fallback spends | `M` | Expected linked pairs | Chance of no link at all |
+|---:|---:|---:|---:|
+| 10 | 1 | 45 (all link) | 0 |
+| 10 | 64 | 0.70 | 0.48 |
+| 10 | 1,024 | 0.044 | 0.96 |
+| 100 | 1,024 | 4.8 | |
+
+The unlinkability claim for this mode is the table above, argued informally. No theorem is restated.
+
+### Measured numbers
+
+| | Value |
+|---|---|
+| Stateless signature | 5,777 bytes |
+| P2MR fallback witness | 5,866 bytes. Per input 6,030 WU, 1,507.50 vB |
+| P2MR fast witness | 733 bytes, 749 after one fee bump, 477 with w = 256 |
+| View key, N = 1,024, M = 64 | 17,445 bytes (proof mode: 16,433) |
+| View key, N = 1,024, M = 1,024 | 32,805 bytes |
+| Stateless key generation | 287,743 hash calls, 0.23 s in Python |
+| Stateless signing | 1,398,253 hash calls, about 1.1 to 1.2 s in Python |
+| Stateless verification | about 1,560 hash calls (1,526 to 1,601 over 4 signatures), 1.3 ms in Python |
+
+`M` is a trade. A larger `M` means fewer links between fallback spends and a larger view key. Each
+extra key costs 16 view key bytes and one stateless key generation.
+
+### Run
+
+```sh
+python3 tests/test_hashonly.py
+python3 examples/06_hash_only.py   # about 7 seconds
+```
 
 ## Limitations
 
@@ -399,8 +550,8 @@ From the paper:
 - The lower bound on view key size is a heuristic, not a theorem.
 - A leaked anchor secret plus the view key endangers the `K/N` fraction of addresses that committed
   to that anchor.
-- A new output type with two verifiers is needed. Without the proof path, a Merkle-root output type
-  and a SHRINCS opcode suffice.
+- The proof fallback needs a new output type with two verifiers. Hash-only mode needs a Merkle-root
+  output type and a SHRINCS opcode only.
 - As with BIP32, the view key holder sees the whole account.
 - Unlinkability excludes amounts, timing, the transaction graph, repeated spends of one
   destination, and the fact that a spend used the fallback.
@@ -418,6 +569,8 @@ From the paper:
 3. Test the proof verifier against a prover that skips its own consistency check.
 4. Specify top-up: epochs, index ranges, descriptor format.
 5. Human cryptographic review.
+6. Replace the stateless stand-in with the SHRINCS reference code, and restate the unlinkability
+   claim for hash-only mode.
 
 ## References
 

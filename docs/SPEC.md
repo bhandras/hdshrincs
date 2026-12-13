@@ -419,6 +419,157 @@ No view key. Steps:
      `context = TAG || "p2mr-fallback/" || leaf || msg`.
    - Any other script: reject.
 
+## Hash-only mode on P2MR
+
+Source: `hdshrincs/hashonly.py`, `hdshrincs/stateless.py`. Tests: `tests/test_hashonly.py`. Example:
+`examples/06_hash_only.py`.
+
+The same P2MR addresses as above. The fallback leaf is a SHRINCS key instead of the proof leaf. Only
+`OP_CHECKSHRINCS` (`0xBB`, HYPOTHETICAL) is needed. No proof, no AES, no `OP_CHECKHDPROOF`. The
+verifier is `p2mr.verify`, which now also accepts the stateless signature kind. Option leaves,
+tree, hashing, `signed_msg` and the fast witness are as in "P2MR encoding (lab-v1)".
+
+### View key
+
+`hashonly.View.encode()`. Big-endian counts. `N` is the number of anchors, `M` the number of
+stateless keys.
+
+| Offset | Length | Field |
+|---:|---:|---|
+| 0 | 1 | `K` |
+| 1 | 32 | chain code `C` |
+| 33 | 2 | `N` |
+| 35 | 2 | `M` (at least 1) |
+| 37 | 16N | anchor roots |
+| 37 + 16N | 16M | stateless roots |
+
+Total `37 + 16(N + M)` bytes. There is no fallback root. Decode rejects any other length and `M = 0`.
+
+### Derivations
+
+`PRF` is `pool.prf`. `u32` is a 4-byte big-endian integer.
+
+| Value | Definition |
+|---|---|
+| key index of address `i` | `m = int(PRF(C, "slpick", u32(i))[:8], big-endian) mod M` |
+| `pk_seed_m` | `PRF(C, "slseed", u32(m))[:16]` |
+| `blind_i` | `PRF(C, "slblind", u32(i))[:16]` |
+| stateless secret seed `sk_seed_m` | `PRF(s, "sl-seed", u32(m))[:16]`, `s` the account secret of the pool signer |
+| stateless PRF key `sk_prf_m` | `PRF(s, "sl-prf", u32(m))[:16]` |
+| stateless root `root_m` | top XMSS tree root of the key `(sk_seed_m, sk_prf_m, pk_seed_m)` |
+
+`pk_seed_m` is public and derived from `C`, so the view key holder can rebuild every fallback leaf
+from the `M` stateless roots.
+
+### Fallback leaf
+
+50 bytes, the same template as the option leaf.
+
+| Offset | Bytes | Field |
+|---:|---:|---|
+| 0 | 1 | `0x30` (push 48) |
+| 1 | 16 | `pk_seed_m` |
+| 17 | 16 | `root_m` (stateless-root slot) |
+| 33 | 16 | `blind_i` (stateful-root slot) |
+| 49 | 1 | `0xBB` `OP_CHECKSHRINCS` |
+
+The push has the layout of a SHRINCS key `pk_seed || sl_root || sf_root`. The stateful part is
+disabled: nobody can make a stateful signature that recomputes to `blind_i`. An option leaf is the
+mirror image: its blind is in the stateless-root slot (offset 17), its anchor root in the stateful
+slot (offset 33).
+
+Tree: `root = branch(options_root, leaf_hash(fallback_script))`, as before. The fallback leaf is at
+depth 1.
+
+### `OP_CHECKSHRINCS` dispatch
+
+For a 50-byte script that starts `0x30` and ends `0xBB`, with `pk_seed = script[1:17]`,
+`sl_root = script[17:33]`, `sf_root = script[33:49]`, `signed = signed_msg(leaf, msg)`:
+
+| First signature byte | Kind | Check |
+|---|---|---|
+| `0xFF` | stateless | `stateless.verify(pk_seed, sl_root, sf_root || signed, sig)` |
+| anything else | stateful | the anchor root recomputed from `sig`, `pk_seed` and `signed`, must equal `sf_root` |
+
+This is the SHRINCS draft's `shrincs_verify` rule: the verifier prepends the stateful-root slot to
+the message of a stateless signature. In the fallback leaf that slot holds `blind_i`, so the
+stateless signature covers the blind. An option leaf given a stateless signature fails, because
+`sl_root` holds a blind. A fallback leaf given a stateful signature fails, because no anchor root
+equals the blind.
+
+### Message covered by the stateless signature
+
+`blind_i || signed_msg(leaf_hash, msg)`, with `signed_msg(leaf, msg) = tagged_hash("HdShrincs/p2mr/lab-v1", leaf || msg)`
+and `leaf_hash` the leaf hash of the fallback script. 16 + 32 = 48 bytes.
+
+### Witness
+
+Stack `[signature, script, control block]`.
+
+| Item | Bytes | With length prefix |
+|---|---:|---:|
+| stateless signature | 5,777 | 5,780 |
+| fallback script | 50 | 51 |
+| control block `0xC1` + option root | 33 | 34 |
+| stack count | | 1 |
+| **witness** | | **5,866** |
+
+Per input, with 41 non-witness bytes: 164 + 5,866 = 6,030 WU, 1,507.50 vB.
+
+The fast witness is unchanged: 733 bytes, 749 after one fee bump, 477 with `W256`.
+
+Spending: `Signer.spend_stateless(i, msg)` signs with stateless key `m`. It needs no anchor state.
+`Signer.spend` is the fast path and raises `LookupError` when the signer was restored from seed or
+the address has no free anchor.
+
+### Stateless signature layout
+
+Source: `hdshrincs/stateless.py`. 5,777 bytes.
+
+| Offset | Length | Field |
+|---:|---:|---|
+| 0 | 1 | indicator `0xFF` |
+| 1 | 16 | randomizer `r` |
+| 17 | 2,240 | FORS: 10 trees, each a 16-byte secret value and 13 auth nodes (224 bytes) |
+| 2,257 | 3,520 | hypertree: 5 XMSS signatures of 704 bytes, layer 0 first |
+
+One XMSS signature, 704 bytes: a WOTS-TW signature of 35 chains of 16 bytes (560 bytes), then 9 auth
+nodes (144 bytes). Layer 0 signs the FORS public key. Each later layer signs the root of the tree
+below. The top layer (4) is tree 0. Its root is `root_m`.
+
+| Parameter | Value |
+|---|---|
+| Node size `n` | 16 bytes |
+| FORS trees `k` | 10 |
+| FORS tree height `a` | 13 |
+| Hypertree layers `d` | 5 |
+| XMSS height `h'` | 9 |
+| WOTS-TW `w` | 16 |
+| WOTS message chains / checksum chains | 32 / 3 |
+| Tree index bits | 36 (`h' x (d - 1)`) |
+| Signature budget of the draft's set | 2^40 per key |
+
+Message digest: `inner = SHA-256(TAG || "sl/Hmsg/" || r || pk_seed || root || msg)`,
+`d = SHA-256(r || pk_seed || inner || 0x00000000)`. The first 17 bytes give the FORS indices (130
+bits, 10 x 13), bytes 17 to 21 give the tree index mod 2^36, bytes 22 to 23 the leaf index mod 2^9.
+Randomizer: `r = SHA-256(TAG || "sl/R/" || sk_prf || pk_seed || msg)[:16]`.
+
+WOTS digits: the 16-byte node as 32 nibbles (high then low, in byte order), then the 12-bit
+checksum `sum(15 - d)` as 3 nibbles.
+
+### Deviations from the SHRINCS draft
+
+- The stateless part is a stand-in. It is not the reference code and signatures do not interoperate.
+- Address encodings (the position word in each hash) are simplified: a fixed 16-byte layout of
+  layer, tree, key pair and two position words.
+- Hash framing is simplified: SHA-256 with a `TAG`-prefixed label and the `pk_seed` prefix,
+  truncated to 16 bytes. This is not the draft's framing.
+- Message hashing and randomizer derivation are this repo's own, as above.
+- Secret derivation is from the pool signer's account secret.
+- The stateful part is the anchor of this repo, not one SHRINCS stateful tree per key.
+- Sizes and the parameter set are the draft's: indicator, 16-byte randomizer, FORS, five XMSS
+  signatures, 5,777 bytes.
+
 ## Changes from lab-v0
 
 - New: second anchor parameter set `W256` (kind byte `0x02`, 16 chains, 292-byte first signature),

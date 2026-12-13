@@ -24,11 +24,17 @@ Option leaf:   0x30 || pk_seed || blind || anchor_root || OP_CHECKSHRINCS
   sf_root. The anchor root is in the stateful-root slot. The blind is in the
   stateless-root slot, where it also hides the leaf (a per-address nonce).
 Fallback leaf: 0x20 || x || y || OP_CHECKHDPROOF
+
+`OP_CHECKSHRINCS` accepts either kind of SHRINCS signature for the key in the
+leaf, as the SHRINCS draft's verifier does: a stateful one is checked against
+the stateful-root slot, a stateless one against the stateless-root slot.
+`hashonly.py` uses that for a fallback leaf that needs no second opcode.
 """
 import hmac
 
 from . import bitcoin as btc
 from . import pool
+from . import stateless
 from .pool import F, TAG, prf, u32
 
 LEAF_VERSION = 0xC0
@@ -86,18 +92,19 @@ def _fallback_xy(view, i):
     return x, F(x, view.fb_root)
 
 
-def _tree(view, i):
+def _tree(view, i, fb=None):
     """(option leaf scripts, option leaf hashes, fallback script, fallback hash,
-    picks, blinds)."""
+    picks). `fb` replaces the default fallback leaf, the proof leaf."""
     _, picks, blinds, _, _, _ = view.parts(i)
     options = [option_script(view.pkseed(a), blinds[j], view.anchors[a])
                for j, a in enumerate(picks)]
-    fb = fallback_script(*_fallback_xy(view, i))
+    if fb is None:
+        fb = fallback_script(*_fallback_xy(view, i))
     return options, [leaf_hash(s) for s in options], fb, leaf_hash(fb), picks
 
 
-def root(view, i):
-    _, hashes, _, fb_hash, _ = _tree(view, i)
+def root(view, i, fb=None):
+    _, hashes, _, fb_hash, _ = _tree(view, i, fb)
     return branch(merkle(hashes, 0)[0], fb_hash)
 
 
@@ -125,11 +132,11 @@ def _fallback_context(leaf, msg):
     return TAG + b"p2mr-fallback/" + leaf + msg
 
 
-def spend(signer, i, msg, anchor=None):
+def spend(signer, i, msg, anchor=None, fb=None):
     """Fast path. Returns the witness stack [signature, script, control].
     Uses the signer's allocation rule and state (Signer._take)."""
     j, a = signer._take(i, anchor)
-    options, hashes, _, fb_hash, _ = _tree(signer.view, i)
+    options, hashes, _, fb_hash, _ = _tree(signer.view, i, fb)
     _, path = merkle(hashes, j)
     sig = signer._anchors[a].sign(signed_msg(hashes[j], msg))
     return [sig, options[j], _control(path + [fb_hash])]
@@ -165,9 +172,14 @@ def verify(script_pubkey, msg, stack):
     if not hmac.compare_digest(node, script_pubkey[2:]):
         return False
     if len(script) == 50 and script[0] == 0x30 and script[-1] == OP_CHECKSHRINCS:
-        pkseed, anchor_root = script[1:17], script[33:49]
-        got = pool.anchor_root_from_sig(sig, pkseed, signed_msg(leaf, msg))
-        return got is not None and hmac.compare_digest(got, anchor_root)
+        pkseed, sl_root, sf_root = script[1:17], script[17:33], script[33:49]
+        signed = signed_msg(leaf, msg)
+        if sig[:1] == stateless.INDICATOR:
+            # A stateless signature also covers the stateful-root slot, as in
+            # the draft, where the verifier prepends sf_root to the message.
+            return stateless.verify(pkseed, sl_root, sf_root + signed, sig)
+        got = pool.anchor_root_from_sig(sig, pkseed, signed)
+        return got is not None and hmac.compare_digest(got, sf_root)
     if len(script) == 34 and script[0] == 0x20 and script[-1] == OP_CHECKHDPROOF:
         if pool.zk is None:
             raise RuntimeError("run ./build.sh first")

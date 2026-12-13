@@ -337,3 +337,98 @@ Verification time, **estimate**. Assumptions:
   assumption is stated for the scheme in general. No parameter-specific security analysis of w = 256
   was done.
 - Not built: w = 1,024.
+
+The SHRINCS draft names this lever and declines it. Source: draft `main`, commit aba7b302,
+2026-12-13, `SHRINCS.md`, rationale "Why these specific parameters?". Raising `WOTS_C_CHAIN_BITS`
+lowers `WOTS_C_CHAIN_COUNT`. The draft rejects it because key generation and signing cost rise, and
+worst-case verification cost per signature byte rises above that of the stateless component. Our
+numbers:
+
+| | Chain calls | Signature bytes | Calls per byte |
+|---|---:|---:|---:|
+| w = 16 | 240 | 548 | 0.44 |
+| w = 256 | 2,040 | 292 | 7.0 |
+
+About 16 times more per signature byte.
+
+## 2026-12-13: hash-only fallback, built
+
+`hdshrincs/hashonly.py` and `hdshrincs/stateless.py`. Tests: `tests/test_hashonly.py`. Example:
+`examples/06_hash_only.py`. Layout: `docs/SPEC.md`, "Hash-only mode on P2MR".
+
+**Design.** The same P2MR addresses. The fallback leaf is a SHRINCS key instead of a proof leaf. The
+only consensus pieces are P2MR and one SHRINCS signature opcode (`OP_CHECKSHRINCS`, hypothetical). No
+proof, no AES, no second opcode.
+
+- Fallback leaf: `0x30 || pk_seed_m || stateless_root_m || blind_i || OP_CHECKSHRINCS`, 50 bytes, the
+  template of an option leaf. It is a SHRINCS key with the stateful part disabled: the blind sits in
+  the stateful-root slot and nobody can make a stateful signature that recomputes to it. An option
+  leaf is the mirror image: the blind sits in the stateless-root slot.
+- The wallet has `M` stateless keys. Address `i` uses `m = PRF(C, "slpick", i) mod M`.
+  `pk_seed_m = PRF(C, "slseed", m)[:16]`, `blind_i = PRF(C, "slblind", i)[:16]`.
+- View key: `K (1) || C (32) || N (2) || M (2) || N anchor roots || M stateless roots`, `37 + 16(N + M)`
+  bytes. No proof root.
+- `OP_CHECKSHRINCS` takes either signature kind for the 48-byte key, as the draft's `shrincs_verify`
+  does. First byte `0xFF` is stateless: checked against the stateless-root slot, with the
+  stateful-root slot prepended to the message. Any other kind is stateful: checked against the
+  stateful-root slot.
+- The stateless signature is a stand-in with the draft's parameters (FORS k = 10, a = 13; d = 5 XMSS
+  layers of height 9; WOTS-TW w = 16, 32 + 3 chains). 5,777 bytes. Not the reference code.
+  Signatures do not interoperate. Budget of the draft's set: 2^40 signatures per key.
+
+**The two fallback leaves.**
+
+| | Proof leaf | SHRINCS stateless leaf |
+|---|---|---|
+| Fallback witness | 4,419 | 5,866 |
+| Assumptions | SHA-256, AES-128, VOLE-in-the-Head | SHA-256 only |
+| Opcodes beyond the SHRINCS signature check | one (`OP_CHECKHDPROOF`) | none |
+| Fallback spends link to each other | never | when they share one of the `M` keys |
+| View key | `49 + 16N` | `37 + 16(N + M)` |
+| Signing state needed | no | no |
+
+**Linking.** A fallback spend reveals `pk_seed_m` and the stateless root.
+
+| Spends | Linked? |
+|---|---|
+| Two fallback spends, same key of the `M` | yes |
+| Two fallback spends, different keys | no |
+| Fallback spend and fast spend | never |
+
+Expected linked pairs for `F` fallback spends: `F(F-1)/(2M)`.
+
+| Fallback spends | `M` | Expected linked pairs | Chance of no link |
+|---:|---:|---:|---:|
+| 10 | 1 | 45 (all link) | 0 |
+| 10 | 64 | 0.70 | 0.48 |
+| 10 | 1,024 | 0.044 | 0.96 |
+| 100 | 1,024 | 4.8 | |
+
+**Measured.**
+
+| | Value |
+|---|---|
+| Stateless signature | 5,777 bytes |
+| P2MR fallback witness | 5,866 bytes. Per input 6,030 WU, 1,507.50 vB |
+| P2MR fast witness | 733 bytes, 749 after one fee bump, 477 with w = 256 |
+| View key, N = 1,024, M = 64 | 17,445 bytes (proof mode: 16,433) |
+| View key, N = 1,024, M = 1,024 | 32,805 bytes |
+| Stateless key generation | 287,743 hash calls, 0.23 s in Python |
+| Stateless signing | 1,398,253 hash calls, about 1.1 to 1.2 s in Python |
+| Stateless verification | about 1,560 hash calls (1,526 to 1,601 over 4 signatures), 1.3 ms in Python |
+
+**Rejected: a real stateless root in every option leaf.** Each anchor would be a full SHRINCS key
+(anchor root in the stateful slot, a real stateless root in the stateless slot), hidden by a separate
+nonce, with no fallback leaf. Computed, not built: fast witness 719 bytes (14 less), fallback 5,948
+bytes, view key `37 + 32N`. Rejected for three reasons:
+
+- A fallback spend would link to the address that used that anchor on the fast path.
+- Every anchor would need a stateless key generation (287,743 hash calls each).
+- The view key doubles.
+
+This is the "No new opcode at all" idea from the entry "Where more bytes could come from". The built
+design keeps the anchors as they were and adds `M` shared stateless keys, so a fallback spend links
+only to other fallback spends of the same key.
+
+**Not done.** No theorem is restated for this mode. The linking claim is argued informally. The
+stateless stand-in is not the SHRINCS reference.

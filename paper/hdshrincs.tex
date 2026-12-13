@@ -31,7 +31,7 @@
 \author{hdshrincs contributors\thanks{Research draft. Not peer reviewed. Prepared with AI assistance
 (drafting and Lean proofs by Claude, independent checks by a second model; see Section~\ref{sec:method}).
 Do not use with funds.}}
-\date{December 2026, draft v0.4}
+\date{December 2026, draft v0.5}
 
 \begin{document}
 \maketitle
@@ -48,6 +48,9 @@ spend opens one unused anchor. When a destination has no unused anchor, or signi
 the signer uses a stateless fallback: a 4{,}346-byte proof of knowledge over a nested AES relation,
 for a 4{,}395-byte witness, which is smaller than SHRINCS's own 5{,}777-byte stateless signature.
 Several fallback inputs of one wallet can share one proof, at 753 bytes per extra input.
+The construction also fits a P2MR script tree, where it needs a SHRINCS signature opcode and nothing
+specific to this scheme: a hash-only variant replaces the proof by a SHRINCS stateless signature
+under one of $M$ shared keys, at the price of linking the fallback spends that share a key.
 We give security definitions, single-wallet reductions with concrete bounds, a heuristic counting
 argument for why the hash-only path is budgeted, a Lean~4 formalization of the deterministic case
 analysis in the unforgeability proof, and a prototype with measured sizes.
@@ -488,7 +491,7 @@ Accepted fallback witness $\Rightarrow$ proof for $(s_i,y_i)$ bound to $(D_i,m)$
 Wallet forgery $\Rightarrow$ fresh anchor signature or fresh proof & \lean{forgery\_reduces} & \texttt{Scheme.lean}\\
 $N+1$ addresses over $N$ anchors share one (pigeonhole) & \lean{shared\_anchor} & \texttt{Budget.lean}\\
 Projection identity for a fixed assignment (see text) & \lean{real\_factors}, \lean{ideal\_factors}, \lean{splitBij} & \texttt{Unlink.lean}\\
-Byte counts (548, 663, 4395, 733, 407, 477, proof-size fit) & \lean{fast\_k8}, \lean{proof\_fit}, \dots & \texttt{Sizes.lean}\\
+Byte counts (548, 663, 4395, 733, 407, 477, 5866, proof-size fit) & \lean{fast\_k8}, \lean{proof\_fit}, \dots & \texttt{Sizes.lean}\\
 \bottomrule\end{tabular}}
 \caption{Machine-checked statements.}\label{tab:lean}
 \end{table}
@@ -560,7 +563,9 @@ P2MR inputs (about 6{,}240) about 1.5~s on one core. That is an estimate under t
 prototype uses two compressions per step. The two sets use separate hash domains and the verifier
 reads the set from the first signature byte. Theorem~\ref{thm:uf} holds for either set with
 $\Adv^{\mathrm{sig}}$ of that set; we did no parameter-specific analysis of $w=256$, and it is not
-in the SHRINCS draft, so a signature opcode would have to accept it. Larger $w$ continues the trade:
+in the SHRINCS draft, so a signature opcode would have to accept it. The draft names this lever and
+declines it, to keep worst-case verification cost per signature byte near that of its stateless
+part; here that cost is 0.44 chain calls per byte at $w=16$ and 7.0 at $w=256$. Larger $w$ continues the trade:
 $w=1024$ gives 13 chains and a 359-byte spend at 7{,}034 chain calls (computed, not built).
 
 \paragraph{Time.} Fallback prove and verify take 50 to 80 ms each through Python on an Apple laptop.
@@ -608,10 +613,32 @@ and sorted branches reveal less than the native format, which sends the leaf pos
 32 bytes here, so the $4K\,q_H/2^{128}$ term of Theorem~\ref{thm:uf} would improve. This paragraph
 is an expectation, not a proof.
 
+\paragraph{Hash-only fallback.} The fallback leaf can be a SHRINCS key too; the prototype has
+this variant in \texttt{hashonly.py}. The wallet holds $M$ stateless keys with roots $S_1,\dots,S_M$ in
+the view key. Address $i$ uses key $m_i=\PRF(C,\texttt{slpick},i) \bmod M$ and its fallback leaf is
+\[\langle \mathit{pkseed}'_{m_i} \,\|\, S_{m_i} \,\|\, b'_i\rangle\ \ \texttt{OP\_CHECKSHRINCS},\]
+the mirror image of an option leaf: a per-address blind $b'_i$ sits in the stateful-root slot, so the stateful
+part is disabled and the leaf is hidden. The opcode accepts either kind of signature for the key in
+the leaf, as the draft's verifier does, so no second opcode is needed and neither is the proof,
+AES or relation~\eqref{eq:rel}. A fallback spend is a 5{,}777-byte stateless signature and a
+5{,}866-byte witness, against 4{,}419 with the proof. The view key is $37+16(N+M)$ bytes. The
+prototype implements the stateless signature with the draft's parameters ($k=10$, $a=13$, $d=5$,
+$h'=9$) and simplified hash framing; it is not the reference code.
+
+A fallback spend reveals $\mathit{pkseed}'_{m_i}$ and $S_{m_i}$. Two fallback spends therefore link
+exactly when they use the same key, and $F$ fallback spends give $F(F-1)/(2M)$ linked pairs in
+expectation: all of them for $M=1$, which is the shared backup key of~\cite{pqhd}, and 0.04 for
+$F=10$, $M=1024$. A fallback spend shares nothing with a fast spend, because the stateless keys and
+their seeds are derived separately from the anchors. We argue, but do not prove, that this is all
+an observer learns: the fast path is unchanged, and the fallback leaf hash that a fast spend shows as
+a sibling is hidden by $b'_i$. Unforgeability reduces as in Theorem~\ref{thm:uf}, with the proof
+terms replaced by the unforgeability of the stateless scheme and a $q_H/2^{128}$ term for signing
+against a slot that holds a blind. That argument is not written out or mechanised.
+
 \paragraph{What consensus would need.} (i) A SHRINCS signature opcode. Any post-quantum soft fork on
-P2MR needs one of this kind. (ii) An opcode for the fallback proof, or a hash-only fallback leaf with
-a shared key as in~\cite{pqhd}; the tree does not care which. (iii) A stack element limit above 520
-bytes for signatures and proofs. A Schnorr leaf can sit beside the fallback leaf for cheap spends
+P2MR needs one of this kind. (ii) Nothing else for the hash-only fallback; an opcode for the proof
+only if the unlinkable fallback is wanted. (iii) A stack element limit above 520 bytes for
+signatures and proofs. A Schnorr leaf can sit beside the fallback leaf for cheap spends
 before a quantum adversary exists, at no cost to the option path.
 
 \section{Limitations and open problems}\label{sec:limits}
@@ -621,6 +648,8 @@ before a quantum adversary exists, at no cost to the option path.
 SLH-DSA key as the fallback: 5.8~KB and linkable once its pool is spent.
 \item \textbf{Assumption~\ref{as:hprf}} needs cryptanalytic attention or the standard-direction
 relation at about 616 more proof bytes.
+\item \textbf{Hash-only mode.} No theorem is stated for it. Its unlinkability claim is weaker by
+design (fallback spends sharing a key link) and is argued informally.
 \item \textbf{Anchor parameters.} The $w=256$ set is a size experiment. Its verification cost and
 its concrete security were not analysed here beyond the counts in Section~\ref{sec:eval}.
 \item \textbf{Anchor scheme.} We assume Assumption~\ref{as:sig}. The message hash is keyed with

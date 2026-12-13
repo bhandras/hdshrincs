@@ -55,6 +55,17 @@ with one sibling. -/
 def p2mrFastS (levels sig : Nat) : Nat :=
   1 + item sig + item 50 + item (1 + 32 * (levels + 1))
 
+/-- SHRINCS stateless signature: indicator, randomizer, `k` FORS openings of
+`a + 1` values, and `d` XMSS signatures of `len` chain values and `h` nodes. -/
+def statelessSig (k a d len h : Nat) : Nat := 1 + 16 + 16 * k * (a + 1) + d * 16 * (len + h)
+
+/-- P2MR hash-only fallback: item count, stateless signature, 50-byte key
+script, control block with one sibling. -/
+def p2mrStateless : Nat := 1 + item (statelessSig 10 13 5 35 9) + item 50 + item (1 + 32)
+
+/-- Hash-only view key: K, chain code, two counts, `n` anchor roots, `m` stateless roots. -/
+def viewHashOnly (n m : Nat) : Nat := 1 + 32 + 2 + 2 + 16 * (n + m)
+
 def p2mrFallback : Nat := 1 + item (proofBytes 1) + item 34 + item (1 + 32)
 
 theorem stateful_first : statefulSig 0 = 548 := by decide
@@ -77,6 +88,10 @@ theorem fast_w256_saving : fastWitness 3 0 - fastWitnessS 3 (statefulSigC 16 0) 
 theorem p2mr_fast_k8_w256 : p2mrFastS 3 (statefulSigC 16 0) = 477 := by decide
 theorem verify_calls_w16 : verifyCalls 32 16 240 = 240 := by decide
 theorem verify_calls_w256 : verifyCalls 16 256 2040 = 2040 := by decide
+theorem stateless_sig : statelessSig 10 13 5 35 9 = 5777 := by decide
+theorem p2mr_stateless : p2mrStateless = 5866 := by decide
+theorem p2mr_stateless_over_proof : p2mrStateless = p2mrFallback + 1447 := by decide
+theorem view_hash_only_1024_64 : viewHashOnly 1024 64 = 17445 := by decide
 theorem xpub_1024 : xpubBytes 1024 = 16433 := by decide
 
 /-- The formula reproduces every measured proof size (1, 2, 4, 8, 16 outputs). -/
