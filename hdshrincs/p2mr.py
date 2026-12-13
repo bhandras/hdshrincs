@@ -206,8 +206,7 @@ def verify(script_pubkey, msg, stack):
             # A stateless signature also covers the stateful-root slot, as in
             # the draft, where the verifier prepends sf_root to the message.
             return stateless.verify(pkseed, sl_root, sf_root + signed, sig)
-        got = pool.anchor_root_from_sig(sig, pkseed, signed)
-        return got is not None and hmac.compare_digest(got, sf_root)
+        return pool.anchor_verify(sig, pkseed, sf_root, signed)
     if len(script) == 34 and script[0] == 0x20 and script[-1] == OP_CHECKHDPROOF:
         if pool.zk is None:
             raise RuntimeError("run ./build.sh first")

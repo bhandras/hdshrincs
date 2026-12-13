@@ -79,7 +79,10 @@ probability bounds and quantum analysis remain on paper.
   term or unbiased sampling. Changing the sampler can change derived addresses.
 - **State.** The signer keeps assignments and counters in memory. The proofs assume correct
   state across signatures. They do not establish crash safety or protection against rollback.
-- **Primitives.** The signatures are simplified models. The proof variants also assume
+- **Primitives.** The w = 16 anchor signatures are the SHRINCS draft's, made with its reference
+  code. Every leaf matches the draft's `shrincs_sign` byte for byte and passes its `shrincs_verify`,
+  with pinned vectors ([test_pool.py](../tests/test_pool.py)). The stateless signature is still a
+  simplified model, and the w = 256 anchors are this repo's own code. The proof variants also assume
   properties of the proof system and a nonstandard use of AES with a hidden input.
   Neither a Lean build nor successful examples establish these assumptions.
 - **Implementation.** No refinement proof connects the Python and C implementations to

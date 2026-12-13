@@ -84,7 +84,7 @@ Per input at 10 sat/vB, from `examples/02_spend_and_fee_bump.py`. The output typ
 |---|---:|---:|---:|
 | P2TR key spend | 230 | 57.50 | 575 |
 | Plain SHRINCS (548 sig + 48 pk) | 765 | 191.25 | 1,913 |
-| HD-SHRINCS fast | 831 | 207.75 | 2,078 |
+| HD-SHRINCS fast | 847 | 211.75 | 2,118 |
 | HD-SHRINCS fallback | 4,563 | 1,140.75 | 11,408 |
 
 The first fee bump adds 16 bytes (16 WU).
@@ -108,21 +108,23 @@ The same seed gives different anchors and addresses for the two sets.
 | | w = 16 | w = 256 |
 |---|---:|---:|
 | Stateful signature, first leaf | 548 | 292 |
-| Native fast witness, K = 8 | 663 | 407 |
-| Native fast witness, serialized with length prefixes | 667 | 411 |
+| Native fast witness, K = 8 | 679 | 423 |
+| Native fast witness, serialized with length prefixes | 683 | 427 |
 | P2MR fast witness, K = 8 | 751 | 495 |
-| Per input weight / vbytes, native | 831 / 207.75 | 575 / 143.75 |
+| Per input weight / vbytes, native | 847 / 211.75 | 591 / 147.75 |
 | Per input weight / vbytes, P2MR | 915 / 228.75 | 659 / 164.75 |
 | Chain hash calls in one verification | 240 | 2,040 |
 | Chain hash calls to sign (after grinding) | 240 | 2,040 |
 | Chain hash calls to generate one one-time leaf | 480 | 4,080 |
 | Signer grinding, expected trials | 65.7 | 748.0 |
 | Signer grinding, measured mean over 300 signatures | not measured | 735 |
-| Python prototype verify time, one spend | 0.3 ms | 2.0 ms |
+| Python prototype verify time, one spend (one machine) | 1.4 ms (draft reference code) | 3.4 ms |
 
 Verification time, **estimate**. Assumptions:
 
-- One SHA-256 compression per chain step. The prototype uses two, because its hash labels are long.
+- One SHA-256 compression per chain step. The prototype uses two: the w = 16 reference code
+  hashes the constant block `pk_seed || zeros(48)` every time instead of precomputing it, and the
+  w = 256 lab code has long hash labels.
 - About 118 ns per hash, measured on an Apple M2 Pro with `openssl speed sha256` at 55-byte inputs.
 - Chain hashing only. Not measured against Schnorr, so there is no Schnorr comparison here.
 

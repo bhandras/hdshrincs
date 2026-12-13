@@ -55,9 +55,9 @@ def main():
     spent = btc.TxOut(FUNDED, btc.script_pubkey(view.address(0)))
     print(f"invoice 0 funded with {FUNDED} sats at {btc.address(view.address(0))}")
 
-    # Witness length is known up front (3 + 48 + 548 + 16 * (log2 k + 1) for
+    # Witness length is known up front (3 + 64 + 548 + 16 * (log2 k + 1) for
     # the first spend of an anchor), so the fee can be fixed before signing.
-    first_len = 3 + 48 + 548 + 16 * 4
+    first_len = 3 + 64 + 548 + 16 * 4
     weight = build(coin, view.address(1), 0, bytes(first_len)).weight()
     fee1 = -(-weight * FEE_RATE // 4)
     print("\nfirst spend, 1 input, 2 outputs")
@@ -80,7 +80,7 @@ def main():
     print("    verifies with pool.verify: True")
 
     fb_len, fb_src = fallback_size(signer)
-    # Second anchor parameter set (w = 256, not in the SHRINCS draft): a real
+    # Second anchor parameter set (w = 256, not a SHRINCS signature): a real
     # spend from a small pool, verified.
     s256 = pool.Signer(hashlib.sha256(b"example-02").digest(), n=16, k=8, depth=1,
                        wots=pool.W256)

@@ -14,8 +14,9 @@ All integers are big-endian. `||` is concatenation. `[x]` is one byte. `u32(i)` 
 | `CHAINS` | 32 (w = 16 set; the w = 256 set has 16, see "Anchor parameter sets") |
 | `W` | 16 (w = 16 set; 256 for the other set) |
 | `TARGET` | 240 (target digit sum, w = 16 set; 2040 for w = 256) |
-| `FAST` | `0x00` (also the kind byte of the w = 16 set) |
+| `FAST` | `0x00` |
 | `FALLBACK` | `0x01` |
+| `CTX` | `b""`, the SHRINCS context string of anchor signatures. A scheme BIP would fix it. |
 | `INNER` | `b"hd-lab/root/v1!\0"` (16 bytes). Must equal `inner_key` in `hdshrincs/zk/proof.c`. |
 
 Definitions, as coded:
@@ -25,19 +26,20 @@ Definitions, as coded:
 | `prf(key, label, parts...)` | `HMAC-SHA256(key, TAG \|\| label \|\| "/" \|\| parts)` | 32 B |
 | `h16(label, parts...)` | `SHA-256(TAG \|\| label \|\| "/" \|\| parts)[:16]` | 16 B |
 | `dest(salt, opt_root, fb_leaf)` | `SHA-256(TAG \|\| "dest/" \|\| salt \|\| opt_root \|\| fb_leaf)` | 32 B |
-| `H_msg(pkseed, q, r, ctr, msg)` | `SHA-256(TAG \|\| "Hmsg/" \|\| pkseed \|\| [q] \|\| r \|\| ctr(2) \|\| msg)[:16]`, digits for w = 16: the 16 high nibbles of the bytes in order, then the 16 low nibbles in order. 32 digits. The w = 256 set uses another label and digit rule, see "Anchor parameter sets". | 32 digits (w = 16) |
+| `H_msg(pkseed, q, r, ctr, msg)` | W256 lab anchors only: `SHA-256(TAG \|\| "Hmsg256/" \|\| pkseed \|\| [q] \|\| r \|\| ctr(2) \|\| msg)[:16]`, one digit per byte, see "Anchor parameter sets". W16 anchors use the draft's `H_msg_sf` (section 4). | 16 digits |
 | `F(k, v)` | `AES128_k(v) XOR v`, both 16 B, via `zk.f` | 16 B |
 
 `F` without the proof library (stand-in): `h16("Fzk", k, v)`. Addresses differ between the two.
 Run `./build.sh` to get the real `F`.
 
-Anchor hashes, all `h16` with these labels:
+Address and W256 anchor hashes, all `h16` with these labels. W16 anchors hash with the draft's
+code instead (section 4).
 
 | Use | Call |
 |---|---|
-| Chain step | `h16("F", pkseed, [q, c, s], x)` (w = 16 labels. The w = 256 set uses `F256`, `T256`, `Hmsg256`.) |
-| WOTS public key | `h16("T", pkseed, [q], chain_tops)` |
-| Anchor tree node | `h16("H", pkseed, [j], left, right)` |
+| Chain step, W256 lab anchor | `h16("F256", pkseed, [q, c, s], x)` |
+| WOTS public key, W256 lab anchor | `h16("T256", pkseed, [q], chain_tops)` |
+| Anchor tree node, W256 lab anchor | `h16("H", pkseed, [j], left, right)` |
 | Option leaf | `h16("opt", salt, [j], pkseed, anchor_root, blind)` |
 | Option tree node | `h16("node", salt, [depth], u32(n), left, right)` |
 | Fallback leaf | `h16("fb", salt, y)` |
@@ -65,43 +67,49 @@ From a 32-byte seed, `n` anchors, `k` choices, depth `d`, account number:
 | chain code `C` | `prf(m, "chain")` |
 | authority `a` | `prf(m, "authority")[:16]` |
 | fallback root `R` | `F(INNER, a)` |
-| anchor secret `sk_t` | `prf(m, "anchor", u32(t))` |
+| anchor secret `sk_t` | `prf(m, "anchor", u32(t))`, 32 bytes |
+| anchor `sk_seed_t`, `sk_prf_t` | `sk_t[0:16]`, `sk_t[16:32]` (W16 anchors) |
 | anchor `pkseed_t` | `prf(C, "pkseed", u32(t))[:16]` |
 
-Parameter rules: seed is 32 bytes, `K` is a power of two, `1 <= K <= N`. The verifier accepts at most
-10 levels, so `K <= 1024`.
+Parameter rules: seed is 32 bytes, `K` is a power of two, `1 <= K <= N`, `1 <= d <= 252`. The
+verifier accepts at most 10 levels, so `K <= 1024`. The secret seeds never depend on the public
+`pkseed_t`. A W16 signature starts with its leaf height, at least `255 - d`. With `d <= 252` that
+byte is at least 3, so the native verifier never takes it for the W256 kind byte `0x02` ("Anchor
+parameter sets"). The draft allows deeper trees.
 
 ## 4. Anchor (stateful signature)
 
-An anchor has `d + 1` one-time leaves `q = 0..d`. It is an unbalanced tree: leaf `q` hangs off a spine
-node `j = q`.
+An anchor is a SHRINCS stateful key on its own: `pkseed || zeros(16) || T`, with `T` the root of an
+unbalanced FXMSS tree (UXMSS, shape `0`) of depth `d`, so `d + 1` one-time WOTS+C leaves. It is
+built, signed and verified with the SHRINCS reference code, `hdshrincs/vendor/shrincs.py`
+(bitcoin/bips#2407 at `7bfbd44`). The W256 lab set is in "Anchor parameter sets".
 
-- WOTS secret for chain `c` of leaf `q`: `prf(sk, "wots", [q, c])[:16]`.
-- Chain value after `steps` steps from `start`: apply the chain step for `s = start .. start+steps-1`.
-- WOTS public key: tops of all chains after `W - 1` steps (15 for w = 16), hashed with `"T"`.
-- Randomizer: `r = prf(sk, "r", [q], msg)[:16]`.
-- Signing grinds `ctr` from 0 to 65535 until the digits of `H_msg` sum to the target (240 for w = 16). Failure raises an error.
-- Tree: `rest[d]` is the last leaf. For `j = d-1 .. 0`: `rest[j] = H(pkseed, j, leaf_j, rest[j+1])`.
-  The anchor root is `rest[0]`.
+- Root: `T = fxmss_node(sk_seed, 0, FXMSS_HEIGHT, pkseed, 0, d)`.
+- Signature `q = 0..d` (the state counter): `pool.sign_stateful`. It is the stateful branch of the
+  draft's `shrincs_sign` for that key, with `state_ctr = q`, `sl_root = zeros(16)` and context
+  `CTX`, step by step: leaf selection with `shrincs_sf_leaf_select`, the bound message
+  `0x00 || len(CTX) || CTX || zeros(16) || msg`, `R = PRF_msg_sf(...)`, the root-bound
+  `H_msg_sf(R, pkseed, T, ...)`, `fxmss_sign`, header. The key is not `shrincs_keygen` output, so the
+  wrapper exists to keep the stateless branch out. Its output equals `shrincs_sign` for the same
+  secret key bytes (tested on every leaf).
+- Verification: `pool.anchor_verify`, which is the draft's `shrincs_verify(msg, sig, CTX,
+  pkseed || zeros(16) || T)`, unchanged. It needs `T`, which `H_msg_sf` takes as an input.
+- The tree leans left. Signature `q < d` uses the leaf at height `254 - q`, index 1. The last one,
+  `q = d`, uses the leaf at height `255 - d`, index 0.
+- A signature after the last leaf raises an error.
 
-Stateful signature layout for w = 16, `q`-th signature (548 + 16q bytes for `q < d`). The w = 256
-layout is in "Anchor parameter sets".
+Stateful signature layout, `q`-th signature. Leaf depth `t = min(q + 1, d)`: `q + 1` for `q < d`, `d`
+for the last leaf. Size `531 + ceil(min(t, 64) / 8) + 16t`. For `t <= 8` the leaf index is one byte and the size
+is `532 + 16t`: 548 + 16q for `q < d`, 580 for the last of depth 3. Offsets below are for `t <= 8`.
 
 | Offset | Length | Field |
 |---:|---:|---|
-| 0 | 1 | kind byte (`FAST`, `0x00`, for w = 16) |
-| 1 | 16 | randomizer `r` |
-| 17 | 1 | leaf index `q` |
-| 18 | 2 | counter `ctr` |
+| 0 | 1 | leaf height, `255 - t` (254 for the first signature) |
+| 1 | 16 | randomizer `R` |
+| 17 | 1 | leaf index, `ceil(min(t, 64) / 8)` bytes |
+| 18 | 2 | grinding counter |
 | 20 | 512 | 32 chain values, 16 B each |
-| 532 | 16 min(q+1, d) | auth nodes: `rest[q+1]` (omitted if `q = d`), then `leaf_{q-1} .. leaf_0` |
-
-Root recomputation (`anchor_root_from_sig`): the kind byte selects the parameter set. Reject if it is
-unknown, the signature is too short, the tail is not a multiple of 16, or the auth count is not `q`
-or `q+1`. Complete the chains from digit `d_c` to `W - 1`, hash to the WOTS public key (reject if the
-digit sum is not the target). If there are `q+1` auth nodes,
-combine the leaf with `auth[0]` as `H(pkseed, q, node, auth[0])`. Then for `j = q-1 .. 0` take
-`H(pkseed, j, leaf_j, node)` with `leaf_j` from the remaining auth nodes.
+| 532 | 16t | authentication path |
 
 ## 5. Address derivation
 
@@ -122,8 +130,9 @@ Input: view key, index `i`. No signer needed.
 
 ## 6. Fast witness
 
-`levels = log2(K)`. Total length: `3 + 48 + (532 + 16 min(q+1, d)) + 16(levels + 1)` for w = 16. For w = 256
-replace 532 with 276 (see "Anchor parameter sets").
+`levels = log2(K)`. Total length: `3 + 64 + (532 + 16t) + 16(levels + 1)` for w = 16, with leaf
+depth `t = min(q + 1, d) <= 8`, where the leaf index is one byte (section 4 has the general
+signature size). For w = 256 replace 532 with 276 (see "Anchor parameter sets").
 
 Layout for w = 16, `K = 8`, first signature (`q = 0`):
 
@@ -135,12 +144,19 @@ Layout for w = 16, `K = 8`, first signature (`q = 0`):
 | 3 | 16 | `salt` |
 | 19 | 16 | anchor `pkseed` |
 | 35 | 16 | `blind_j` |
-| 51 | 548 | stateful signature (section 4), on `D_i \|\| msg` |
-| 599 | 48 | Merkle siblings, bottom level first (`levels` x 16 B) |
-| 647 | 16 | `fb_leaf` |
-| **Total** | **663** | |
+| 51 | 16 | anchor root `T` |
+| 67 | 548 | stateful signature (section 4), on `D_i \|\| msg` |
+| 615 | 48 | Merkle siblings, bottom level first (`levels` x 16 B) |
+| 663 | 16 | `fb_leaf` |
+| **Total** | **679** | |
 
-At depth three, successive native witnesses at K = 8 use 663, 679, 695 and 695 bytes.
+The anchor root is sent because the draft's message hash takes it as an input: the verifier must
+know it before it can check the signature.
+
+Each fee bump on the same address signs with the anchor's next leaf, one auth node deeper: +16
+bytes. Exceptions: the last leaf sits as deep as the one before it (+0), and a step to leaf depth
+9, 17, ..., 57 adds a leaf-index byte (+17). Section 4 has the general size. At depth three,
+successive native witnesses at K = 8 use 679, 695, 711 and 711 bytes.
 
 ## 7. Fallback witness
 
@@ -175,17 +191,17 @@ Proof context (Fiat-Shamir): `TAG || "fallback/" || [n] || D_1 .. D_n || msg`
 
 No view key, no pool, no index.
 
-1. Reject if `len(dest) != 32`, `len(wit) < 50`, or `wit[0] != FAST`.
+1. Reject if `len(dest) != 32`, `len(wit) < 67`, or `wit[0] != FAST`.
 2. `j = wit[1]`, `levels = wit[2]`. Reject if `levels > 10`, `j >> levels != 0`, or
-   `len(wit) < 51 + 16(levels + 1)`.
-3. Read `salt`, `pkseed`, `blind` at offsets 3, 19, 35. Let `tail = 16(levels + 1)`. The signature is
-   `wit[51 : -tail]`. The path is `wit[-tail:]`.
-4. Recompute `root = anchor_root_from_sig(sig, pkseed, dest || msg)`. Reject on failure. The root is
-   never read from the witness.
-5. `node = h16("opt", salt, [j], pkseed, root, blind)`.
-6. For `depth = 0 .. levels-1`: `sib = path[16*depth : 16*depth+16]`. If bit `depth` of `j` is 0,
+   `len(wit) < 67 + 16(levels + 1)`.
+3. Read `salt`, `pkseed`, `blind`, `root` at offsets 3, 19, 35, 51. Let `tail = 16(levels + 1)`. The
+   signature is `wit[67 : -tail]`. The path is `wit[-tail:]`.
+4. `node = h16("opt", salt, [j], pkseed, root, blind)`.
+5. For `depth = 0 .. levels-1`: `sib = path[16*depth : 16*depth+16]`. If bit `depth` of `j` is 0,
    the pair is `(node, sib)`, else `(sib, node)`. `node = h16("node", salt, [depth], u32(j >> (depth+1)), pair)`.
-7. Accept iff `dest(salt, node, path[-16:]) == dest` (constant-time compare).
+6. Reject unless `dest(salt, node, path[-16:]) == dest` (constant-time compare).
+7. Accept iff `anchor_verify(sig, pkseed, root, dest || msg)` (section 4, and "How the verifier
+   picks the set").
 
 ### 8.2 Fallback: `verify_fallback(dest, msg, wit)`
 
@@ -244,13 +260,10 @@ fallback inputs of one wallet.
 
 ## 10. Deviations from the SHRINCS draft
 
-- `H_msg` is keyed by `pkseed` but not by the root. The verifier recomputes the root and never
-  receives it, so it cannot be an input.
-- Tweak encodings are simplified: the chain step, WOTS public key and tree node use the `h16` calls
-  in section 1, not the draft's address encoding.
-- The byte layout of the stateful signature of the default set follows SHRINCS (`n = 16`, `w = 16`,
-  32 chains, target sum 240, unbalanced tree), so sizes are comparable. The w = 256 set is not in
-  the draft. The code is not the reference implementation.
+- None in the default (W16) anchor signature: it is made and checked with the draft's reference
+  code. The key has `sl_root = zeros(16)` and is not `shrincs_keygen` output (see below).
+- The W256 set is not in the draft. Its tree, hashing and message hash are this repo's own.
+- The native witness carries the anchor root, 16 bytes more than a design that recomputes it.
 - There is no SHRINCS stateless part in the anchor. The stateless path is replaced by the proof-based
   fallback.
 - Anchors are independent small trees, one per pool entry, not one SHRINCS key.
@@ -260,7 +273,9 @@ fallback inputs of one wallet.
 ## Anchor parameter sets
 
 The anchor one-time signature (WOTS+C) has two parameter sets. `Signer(..., wots=pool.W256)` selects
-the second. The default is `W16`. Source: `Wots`, `W16`, `W256`, `WOTS` in `hdshrincs/pool.py`.
+the second. The default is `W16`, the SHRINCS draft's stateful signature made with its reference code
+(section 4). W256 is this repo's lab code: `Wots`, `W256`, `WOTS`, `LabAnchor` and
+`anchor_root_from_sig` in `hdshrincs/pool.py`.
 
 W256 is a different signature scheme, not a SHRINCS parameter set. The SHRINCS draft fixes
 `WOTS_C_CHAIN_BITS = 4` and reads the first signature byte as a leaf height, not as a parameter
@@ -272,29 +287,28 @@ parameter set. It is the second option, after the proof fallback, that needs rul
 
 | | `W16` (default) | `W256` |
 |---|---:|---:|
-| Kind byte | `0x00` | `0x02` |
+| First signature byte | leaf height (254 for the first signature) | kind byte `0x02` |
 | Digit bits | 4 | 8 |
 | Chains | 32 | 16 |
 | Chain length (steps) | 15 | 255 |
 | Target digit sum | 240 | 2040 |
 | Stateful signature, `q = 0` | 548 bytes | 292 bytes |
-| Additional bytes per leaf before the last | 16 | 16 |
+| Additional bytes per leaf before the last | 16, or 17 where the leaf index gains a byte (section 4) | 16 |
 | Additional bytes for the final leaf | 0 | 0 |
-| Label suffix | none | `256` (`F256`, `T256`, `Hmsg256`) |
+| Hashing | the draft's ADRS-tweaked `F`, `T_sf`, `H`, `H_msg_sf`, `H_grind` | `h16` labels `F256`, `T256`, `Hmsg256`, `H` |
 
-The label suffix keeps the hash values of the two sets apart.
+The two sets never share a hash input: the draft prefixes `pkseed || zeros(48) || ADRS`, the lab code
+`TAG`.
 
 ### Digit rule
 
-`digest = H_msg(...)`, the 16 bytes of the SHA-256 output.
-
 | Set | Digits |
 |---|---|
-| `W16` | 32 digits: the 16 high nibbles in byte order, then the 16 low nibbles in byte order |
-| `W256` | 16 digits: the 16 bytes in order, each byte is one digit |
+| `W16` | the draft's: `H_grind` of the message digest and the counter, cut by `base_2b` into 32 4-bit digits |
+| `W256` | `H_msg(...)` (section 1), 16 digits: the 16 bytes in order, each byte is one digit |
 
-Signing grinds `ctr` until the digits sum to the target. Expected trials: 65.7 for `W16`, 748.0 for
-`W256`.
+Signing grinds the counter until the digits sum to the target. Expected trials: 65.7 for `W16`, 748.0
+for `W256`.
 
 ### W256 signature layout
 
@@ -307,20 +321,27 @@ Signing grinds `ctr` until the digits sum to the target. Expected trials: 65.7 f
 | 17 | 1 | leaf index `q` |
 | 18 | 2 | counter `ctr` |
 | 20 | 256 | 16 chain values, 16 B each |
-| 276 | 16 min(q+1, d) | auth nodes, as in section 4 |
+| 276 | 16 min(q+1, d) | auth nodes, as below |
 
 For `q = 0`, `q < d`: the one auth node at offset 276 is `rest[1]`. Total 292.
 
-The fast witness (section 6) grows or shrinks by the same amount: 407 bytes for `K = 8`, first leaf
-(411 serialized with length prefixes).
+The tree is this repo's own: `rest[d]` is the last leaf, `rest[j] = H(pkseed, j, leaf_j, rest[j+1])`
+for `j = d-1 .. 0`, and the root is `rest[0]`. WOTS secret for chain `c` of leaf `q`:
+`prf(sk, "wots", [q, c])[:16]`. Randomizer: `prf(sk, "r", [q], msg)[:16]`. Auth nodes: `rest[q+1]`
+(omitted if `q = d`), then `leaf_{q-1} .. leaf_0`.
+
+The fast witness (section 6) shrinks by the same amount: 423 bytes for `K = 8`, first leaf (427
+serialized with length prefixes).
 
 ### How the verifier picks the set
 
-`anchor_root_from_sig` reads the first byte of the signature and looks it up in `WOTS`.
+`anchor_verify(sig, pkseed, root, msg)` reads the first byte of the signature.
 
-- `0x00`: `W16`. `0x02`: `W256`.
-- Any other value: reject.
-- Then the length rule is `1 + 16 + 1 + 2 + 16 * chains + 16m`, with `m` auth nodes, `m` in `{q, q+1}`.
+- `0x02`: `W256`. `anchor_root_from_sig` recomputes the root (length rule
+  `1 + 16 + 1 + 2 + 16 * 16 + 16m`, with `m` auth nodes, `m` in `{q, q+1}`), and it must equal `root`.
+  To the draft, `0x02` would be leaf height 2, a leaf 253 levels deep. Anchors stop at depth 252
+  (section 3), so no anchor signature starts with it.
+- Anything else: the draft's `shrincs_verify(msg, sig, CTX, pkseed || zeros(16) || root)`.
 
 Nothing else in the witness formats changes. The native fast witness and the P2MR stack have the same
 fields.
@@ -435,8 +456,10 @@ No view key. Steps:
 4. `leaf = leaf_hash(script)`. Fold the path with `branch`. Compare with the program in constant
    time.
 5. Match the script against the two templates only.
-   - 68 bytes, starts `0x10`, `script[17] = 0x75`, `script[18] = 0x30`, ends `0xBB`: `anchor_root_from_sig(sig, pk_seed, signed_msg(leaf, msg))`
-     must equal the root in the script.
+   - 68 bytes, starts `0x10`, `script[17] = 0x75`, `script[18] = 0x30`, ends `0xBB`, with
+     `sl_root = script[35:51]`, `sf_root = script[51:67]`: a stateless signature (first byte `0xFF`)
+     is checked as in "Hash-only mode on P2MR"; any other signature must pass
+     `anchor_verify(sig, pk_seed, sf_root, signed_msg(leaf, msg))`.
    - 34 bytes, starts `0x20`, ends `0xBC`: `zk.verify([(x, y)], proof, context)` with
      `context = TAG || "p2mr-fallback/" || leaf || msg`.
    - Any other script: reject.
@@ -521,7 +544,7 @@ For a 68-byte script that starts `0x10`, has `0x75` at offset 17 and `0x30` at o
 | First signature byte | Kind | Check |
 |---|---|---|
 | `0xFF` | stateless | `stateless.verify(pk_seed, sl_root, sf_root || signed, sig)` |
-| anything else | stateful | the anchor root recomputed from `sig`, `pk_seed` and `signed`, must equal `sf_root` |
+| anything else | stateful | `pool.anchor_verify(sig, pk_seed, sf_root, signed)`: the draft's `shrincs_verify` for the key `pk_seed \|\| zeros(16) \|\| sf_root` (W256 lab signatures: the recomputed root must equal `sf_root`) |
 
 This is the SHRINCS draft's `shrincs_verify` rule: the verifier prepends the stateful-root slot to
 the message of a stateless signature. In the fallback leaf that slot holds `zeros(16)`, so
@@ -599,7 +622,8 @@ checksum `sum(15 - d)` as 3 nibbles.
   truncated to 16 bytes. This is not the draft's framing.
 - Message hashing and randomizer derivation are this repo's own, as above.
 - Secret derivation is from the pool signer's account secret.
-- The stateful part is the anchor of this repo, not one SHRINCS stateful tree per key.
+- The stateful part is an anchor (section 4), one small SHRINCS stateful key per pool entry, not
+  one stateful tree per key.
 - Sizes and the parameter set are the draft's: indicator, 16-byte randomizer, FORS, five XMSS
   signatures, 5,777 bytes.
 
@@ -624,6 +648,13 @@ checksum `sum(15 - d)` as 3 nibbles.
   restore with a different value gives a different wallet. `M` is not bound: a different `M`
   moves only the addresses whose stateless key index changes.
 - A restore passes `restored=True`. `spend` then raises `LookupError`. Section 9 has the rules.
+
+## Changes within lab-v1
+
+- 2026-12-13: W16 anchors are the SHRINCS draft's stateful keys, made with its reference code
+  (section 4). The secret seeds are `sk_t[0:16]` and `sk_t[16:32]`. Anchor roots, view keys and
+  addresses change. The native fast witness carries the anchor root: 679 bytes at `K = 8`, was 663.
+  W256 anchors keep their lab code. The anchor depth must be between 1 and 252.
 
 ## Changes from lab-v0
 

@@ -14,8 +14,9 @@ The first fast spend adds **146 witness bytes** over a single SHRINCS key in the
 output format. A larger stateless signature lets the wallet spend after it exhausts
 the available keys or loses its signing state.
 
-> **Research only. Never use real funds or wallet backups.** The prototype uses simplified
-> signatures and hypothetical Bitcoin rules. It has had no independent human cryptographic review.
+> **Research only. Never use real funds or wallet backups.** The prototype uses hypothetical Bitcoin
+> rules. The anchor signatures are the SHRINCS draft's, made with its reference code. The stateless
+> signature is still a simplified stand-in. It has had no independent human cryptographic review.
 
 [Example usage](#example-usage) · [FAQ](#faq) · [Security](#security-and-formal-verification) · [Paper](paper/hdshrincs.pdf) · [Specification](docs/SPEC.md)
 
@@ -157,9 +158,9 @@ The optional zero-knowledge fallback would need an extra opcode to check the pro
 w = 256 anchors would need rules of their own too: they are a different signature scheme, not a
 SHRINCS parameter set ([costs](docs/COSTS.md#smaller-signatures-w--256-anchors)).
 
-### Why does the paper say 663 bytes?
+### Why does the paper say 679 bytes?
 
-The paper starts with a native research format. Its first fast witness is 663 bytes
+The paper starts with a native research format. Its first fast witness is 679 bytes
 before Bitcoin framing. This guide uses a P2MR script tree, which takes 751 bytes
 including framing. The [design guide](docs/DESIGN.md) compares all three variants.
 

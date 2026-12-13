@@ -1,13 +1,13 @@
 """Pooled watch-only derivation for SHRINCS-style keys. Research model only.
 
-Synthetic fixtures. Not the SHRINCS reference code, not a Bitcoin verifier,
-no durable signer state. The stateful signature follows the SHRINCS byte
-layout (n=16, w=16, 32 chains, target sum 240, unbalanced tree) so sizes are
-comparable, but the tweak encodings are simplified. A second parameter set
-(w=256, 16 chains, target sum 2040) halves the chain bytes for about 8.5
-times the verification hashing. It is a different signature scheme, not a
-SHRINCS parameter set: no SHRINCS verifier accepts it, and on-chain use
-would need its own consensus rules, as the proof fallback does.
+Synthetic fixtures. Not a Bitcoin verifier, no durable signer state. An
+anchor is a SHRINCS stateful key on its own, pk_seed || zeros(16) || root: an
+unbalanced tree (UXMSS) built, signed and verified with the SHRINCS reference
+code in vendor/shrincs.py. A second parameter set (w=256, 16 chains, target
+sum 2040) halves the chain bytes for about 8.5 times the verification
+hashing. It is a different signature scheme, not a SHRINCS parameter set: no
+SHRINCS verifier accepts it, and on-chain use would need its own consensus
+rules, as the proof fallback does. It keeps this repo's own lab code.
 
 Idea
 ----
@@ -27,6 +27,8 @@ import hashlib
 import hmac
 import secrets
 
+from .vendor import shrincs as ref
+
 try:
     from .zk import engine as zk
 except OSError:             # proof library not built
@@ -34,6 +36,9 @@ except OSError:             # proof library not built
 
 TAG = b"shrincs-hd-pool/lab-v1/"
 FAST, FALLBACK = b"\x00", b"\x01"
+CTX = b""                   # SHRINCS context string. A scheme BIP would fix it.
+DISABLED = bytes(16)        # the constant in an unused root slot
+MAX_DEPTH = 252             # deepest anchor tree: no leaf at height 2, see anchor_verify
 
 
 @dataclass(frozen=True)
@@ -67,9 +72,9 @@ class Wots:
         return [b >> 4 for b in d] + [b & 15 for b in d]
 
 
-W16 = Wots(FAST, 4)         # SHRINCS draft: 32 chains, target 240
-W256 = Wots(b"\x02", 8)     # 16 chains, target 2040
-WOTS = {p.kind: p for p in (W16, W256)}
+W16 = Wots(FAST, 4)         # SHRINCS draft: 32 chains, target 240. Signed by ref.
+W256 = Wots(b"\x02", 8)     # 16 chains, target 2040. Lab code below.
+WOTS = {W256.kind: W256}    # sets the lab code verifies
 INNER = b"hd-lab/root/v1!\0"
 
 
@@ -87,7 +92,7 @@ def u32(i):
     return i.to_bytes(4, "big")
 
 
-# ---------------------------------------------------------------- WOTS+C ---
+# ------------------------------------------- WOTS+C, lab code for W256 ---
 
 def _chain(p, x, start, steps, pkseed, q, c):
     for s in range(start, start + steps):
@@ -132,15 +137,81 @@ def _wots_pk_from_sig(p, sig, pkseed, q, r, msg):
     return h16(p.label(b"T"), pkseed, bytes([q]), tops)
 
 
-# ------------------------------------------- unbalanced tree (one anchor) ---
+# ------------------------------------------ SHRINCS anchor (draft code) ---
+
+def sign_stateful(msg, ctx, sk_seed, sk_prf, pkseed, root, depth, ctr):
+    """Stateful SHRINCS signature for the key pkseed || zeros(16) || root,
+    a UXMSS tree (shape 0) of `depth`, with counter `ctr`. This is the
+    stateful branch of the draft's shrincs_sign, step by step: leaf
+    selection, context framing, PRF_msg_sf, root-bound H_msg_sf, FXMSS
+    signing, header. The key is not shrincs_keygen output (it has no
+    stateless part), so the stateless branch is never taken."""
+    if len(ctx) > 255:
+        raise ValueError("context too long")
+    shape = ref.FXMSS_SHAPE_UNBALANCED
+    pos = ref.shrincs_sf_leaf_select(bytes([shape, depth]), ctr)
+    if pos is None:
+        raise RuntimeError("anchor exhausted")
+    index, height = pos
+    bound = bytes([0, len(ctx)]) + ctx + DISABLED + msg
+    r = ref.PRF_msg_sf(sk_prf, pkseed, height, index, bound)
+    digest = ref.H_msg_sf(r, pkseed, root, height, index, bound)
+    sig = ref.fxmss_sign(digest, sk_seed, index, height, pkseed, shape, depth)
+    if isinstance(sig, ref.Err):
+        raise RuntimeError("grinding failed")
+    width = ref.ceildiv(min(ref.FXMSS_HEIGHT - height, ref.FXMSS_INDEX_BITS), 8)
+    return bytes([height]) + r + index.to_bytes(width, "big") + sig
+
+
+class Anchor:
+    """One pool entry: the SHRINCS key pk_seed || zeros(16) || root, a UXMSS
+    tree of `depth` with depth+1 one-time leaves. Built and signed with the
+    draft's code. The 32-byte secret gives sk_seed and sk_prf. pk_seed is
+    public and comes from the chain code."""
+    def __init__(self, sk, pkseed, depth):
+        if len(sk) != 32 or len(pkseed) != 16 or not 1 <= depth <= MAX_DEPTH:
+            raise ValueError("bad anchor parameters")
+        self._sk_seed, self._sk_prf = sk[:16], sk[16:]
+        self.pkseed, self.depth = pkseed, depth
+        self.root = ref.fxmss_node(self._sk_seed, 0, ref.FXMSS_HEIGHT, pkseed,
+                                   ref.FXMSS_SHAPE_UNBALANCED, depth)
+        self.next = 0   # in-memory only. A real signer needs durable state.
+
+    def sign(self, msg, ctx=CTX):
+        q = self.next
+        if q > self.depth:
+            raise RuntimeError("anchor exhausted")
+        self.next += 1
+        return sign_stateful(msg, ctx, self._sk_seed, self._sk_prf, self.pkseed,
+                             self.root, self.depth, q)
+
+
+def anchor_verify(sig, pkseed, root, msg, ctx=CTX):
+    """Check an anchor signature against the anchor root. First byte 0x02 is
+    the lab W256 scheme. Anything else goes to the draft's shrincs_verify,
+    unchanged, for the key pkseed || zeros(16) || root. To the draft 0x02
+    would be leaf height 2, a leaf 253 levels deep. Anchors stop at depth
+    MAX_DEPTH = 252, whose deepest leaves sit at height 3, so no anchor
+    signature starts with 0x02. The draft allows deeper trees; this verifier
+    does not take them."""
+    if sig[:1] == W256.kind:
+        got = anchor_root_from_sig(sig, pkseed, msg)
+        return got is not None and hmac.compare_digest(got, root)
+    return ref.shrincs_verify(msg, sig, ctx, pkseed + DISABLED + root)
+
+
+# ---------------------------------------- lab anchor (W256, not SHRINCS) ---
 
 def _node(pkseed, j, left, right):
     return h16(b"H", pkseed, bytes([j]), left, right)
 
 
-class Anchor:
-    """One pool entry: depth+1 one-time leaves, leaf 0 is cheapest to open."""
-    def __init__(self, sk, pkseed, depth, wots=W16):
+class LabAnchor:
+    """A W256 pool entry: depth+1 one-time leaves, leaf 0 is cheapest to open.
+    This repo's own tree and hashing, not the SHRINCS draft's."""
+    def __init__(self, sk, pkseed, depth, wots=W256):
+        if wots.kind not in WOTS:
+            raise ValueError("the lab anchor is for W256 only")
         self.sk, self.pkseed, self.depth, self.wots = sk, pkseed, depth, wots
         self.leaves = [_wots_pk(wots, sk, pkseed, q) for q in range(depth + 1)]
         rest = self.leaves[depth]
@@ -163,8 +234,8 @@ class Anchor:
 
 
 def anchor_root_from_sig(sig, pkseed, msg):
-    """Recompute the anchor root from a stateful signature. Its first byte
-    names the parameter set: 548+16q bytes for w=16, 292+16q for w=256."""
+    """Recompute the root of a W256 lab anchor from its signature, 292+16q
+    bytes. None for any other signature."""
     p = WOTS.get(sig[:1])
     if p is None:
         return None
@@ -270,24 +341,24 @@ def _siblings(salt, leaves, j):
 
 def verify(dest, msg, wit):
     """Public verifier for the fast path. No view, no pool, no index."""
-    if len(wit) < 50 or wit[:1] != FAST or len(dest) != 32:
+    if len(wit) < 67 or wit[:1] != FAST or len(dest) != 32:
         return False
     j, levels = wit[1], wit[2]
-    salt, pkseed, blind = wit[3:19], wit[19:35], wit[35:51]
+    salt, pkseed, blind, root = wit[3:19], wit[19:35], wit[35:51], wit[51:67]
     tail = 16 * (levels + 1)
-    if levels > 10 or j >> levels or len(wit) < 51 + tail:
+    if levels > 10 or j >> levels or len(wit) < 67 + tail:
         return False
-    sig, path = wit[51:-tail], wit[-tail:]
-    # The anchor root is recomputed, never trusted from the witness.
-    root = anchor_root_from_sig(sig, pkseed, dest + msg)
-    if root is None:
-        return False
+    sig, path = wit[67:-tail], wit[-tail:]
+    # The anchor root is sent: the draft's message hash takes it as an input.
+    # The leaf commits to it and the signature must verify under it.
     node = _leaf(salt, j, pkseed, root, blind)
     for depth in range(levels):
         sib = path[16*depth:16*depth+16]
         pair = (node, sib) if not (j >> depth) & 1 else (sib, node)
         node = h16(b"node", salt, bytes([depth]), u32(j >> (depth + 1)), *pair)
-    return hmac.compare_digest(_dest(salt, node, path[-16:]), dest)
+    if not hmac.compare_digest(_dest(salt, node, path[-16:]), dest):
+        return False
+    return anchor_verify(sig, pkseed, root, dest + msg)
 
 
 OPENING = 49        # mode byte, salt, y, option root
@@ -332,7 +403,7 @@ class Signer:
         # restored: rebuilt from seed alone. Used leaves are unknown, so the
         # fast path is disabled and only spend_fallback works.
         self.restored = restored
-        if len(seed) != 32 or k & (k - 1) or not 1 <= k <= n:
+        if len(seed) != 32 or k & (k - 1) or not 1 <= k <= n or not 1 <= depth <= MAX_DEPTH:
             raise ValueError("bad parameters")
         self._m = prf(seed, b"account", u32(account), u32(n), bytes([k, depth]),
                       b"" if wots is W16 else wots.kind)
@@ -340,8 +411,12 @@ class Signer:
         self._authority = prf(self._m, b"authority")[:16]
         fb_root = F(INNER, self._authority)
         seeds = [prf(chain, b"pkseed", u32(a))[:16] for a in range(n)]
-        self._anchors = [Anchor(prf(self._m, b"anchor", u32(a)), seeds[a], depth,
-                                wots) for a in range(n)]
+        if wots is W16:
+            self._anchors = [Anchor(prf(self._m, b"anchor", u32(a)), seeds[a], depth)
+                             for a in range(n)]
+        else:
+            self._anchors = [LabAnchor(prf(self._m, b"anchor", u32(a)), seeds[a], depth,
+                                       wots) for a in range(n)]
         self.view = View(chain, fb_root, k, tuple(a.root for a in self._anchors))
         self._used = {}       # anchor index -> address index
         self._assigned = {}   # address index -> anchor index
@@ -388,8 +463,8 @@ class Signer:
         key = self._anchors[anchor]
         sig = key.sign(dest + msg)
         levels = len(picks).bit_length() - 1
-        return (FAST + bytes([j, levels]) + salt + key.pkseed + blinds[j] + sig +
-                _siblings(salt, leaves, j) + fb_leaf)
+        return (FAST + bytes([j, levels]) + salt + key.pkseed + blinds[j] + key.root +
+                sig + _siblings(salt, leaves, j) + fb_leaf)
 
     def fallback_opening(self, i):
         salt, _, _, leaves, y, _ = self.view.parts(i)

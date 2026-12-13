@@ -115,7 +115,7 @@ class HashOnly(unittest.TestCase):
         own = pool.Anchor(b"z" * 32, pkseed, 3)
         signed = p2mr.signed_msg(p2mr.leaf_hash(st[1]), MSG)
         sig = own.sign(signed)
-        self.assertEqual(pool.anchor_root_from_sig(sig, pkseed, signed), own.root)
+        self.assertTrue(pool.anchor_verify(sig, pkseed, own.root, signed))
         self.assertNotEqual(own.root, sf_root)
         self.assertFalse(ho.verify(spk, MSG, [sig, st[1], st[2]]))
 
@@ -149,7 +149,7 @@ class HashOnly(unittest.TestCase):
         with self.assertRaises(LookupError):
             lost.spend(self.c, MSG)
         self.assertTrue(ho.verify(self.view.script_pubkey(self.c), MSG, self.st[self.c]))
-        small = ho.Signer(SEED, n=8, k=8, depth=0, m=1)
+        small = ho.Signer(SEED, n=8, k=8, depth=1, m=1)
         for i in range(8):
             small.spend(i, MSG)
         with self.assertRaises(LookupError):
@@ -161,7 +161,7 @@ class HashOnly(unittest.TestCase):
         spks = {self.view.script_pubkey(i) for i in range(30)}
         self.assertEqual(len(spks), 30)
         self.assertNotIn(p2mr.script_pubkey(self.cold.pool.view, 0), spks)
-        other = ho.Signer(bytes(32), n=16, k=8, depth=0, m=1)
+        other = ho.Signer(bytes(32), n=16, k=8, depth=1, m=1)
         self.assertNotIn(other.view.script_pubkey(0), spks)
         self.assertTrue(self.view.address(0).startswith("bcrt1z"))
 

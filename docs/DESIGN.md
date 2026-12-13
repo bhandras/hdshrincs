@@ -8,11 +8,11 @@ Changing the fallback changes the commitment and therefore the address.
 |---|---:|---:|---:|---|
 | Hash-only P2MR | `37 + 16(N + M)` | 751 B | 5,884 B | Stateless signature |
 | P2MR with proof | `49 + 16N` | 751 B | 4,419 B | Zero-knowledge proof in a script leaf |
-| Native with proof | `49 + 16N` | 667 B | 4,399 B | Zero-knowledge proof in the native format |
+| Native with proof | `49 + 16N` | 683 B | 4,399 B | Zero-knowledge proof in the native format |
 
 All three rows include Bitcoin witness framing, with eight choices and the default
 `w = 16`. Remove the stack count and item length from the native row to get the
-paper's 663 and 4,395 bytes. See [measurements](COSTS.md) and [proof scope](PROOFS.md).
+paper's 679 and 4,395 bytes. See [measurements](COSTS.md) and [proof scope](PROOFS.md).
 
 ## Eight candidate anchors per address
 
@@ -45,8 +45,9 @@ constructor changes key derivation, so increasing it cannot extend an existing p
 ## Hash-only P2MR
 
 [hashonly.py](../hdshrincs/hashonly.py) and [p2mr.py](../hdshrincs/p2mr.py) construct
-the scripts. [stateless.py](../hdshrincs/stateless.py) models the fallback signature.
-The lab signatures do not interoperate with the SHRINCS reference implementation.
+the scripts. The w = 16 anchor signatures are the SHRINCS draft's, made with the vendored
+reference implementation. [stateless.py](../hdshrincs/stateless.py) models the fallback
+signature, which does not interoperate with the reference implementation yet.
 
 ### The leaf
 
@@ -108,8 +109,9 @@ Parameters: pool size `N`, choices per address `K` (power of two), anchor depth 
 
 The view key holds `K`, a 32-byte chain code `C`, a 16-byte fallback root `R`, and `N` anchor roots
 of 16 bytes each. An anchor is the stateful part of SHRINCS on its own: a small unbalanced tree of
-WOTS+C leaves. Anchor secrets and the fallback authority `a` stay with the signer. `R = F(c, a)`
-with `F(k, v) = AES128_k(v) XOR v` and `c` a public constant.
+WOTS+C leaves, built and signed with the SHRINCS reference code. Anchor secrets and the fallback
+authority `a` stay with the signer. `R = F(c, a)` with `F(k, v) = AES128_k(v) XOR v` and `c` a
+public constant.
 
 ### 2. Address derivation
 
@@ -137,17 +139,19 @@ flowchart TD
 
 No signer is needed. Byte-level steps are in `SPEC.md`.
 
-### 3. Fast spend (663 bytes at K = 8)
+### 3. Fast spend (679 bytes at K = 8)
 
 1. The signer picks the anchor by Rule A: a function of the set of pick indices of the address, the
    set of anchors already assigned, and fresh coins. Never by leaf position (leaks pool occupancy)
    and never by anchor contents (orders the revealed seeds). The prototype picks uniformly among
    the unassigned picks.
 2. It signs `D_i || message` with that anchor's next leaf.
-3. The witness carries the position `j`, the salt, the anchor seed, the blind, the signature, the
-   Merkle siblings and the fallback leaf.
-4. The verifier recomputes the anchor root from the signature. The root is never sent. It then
-   rebuilds the leaf, folds the path and compares with `D_i`.
+3. The witness carries the position `j`, the salt, the anchor seed, the blind, the anchor root, the
+   signature, the Merkle siblings and the fallback leaf.
+4. The verifier rebuilds the leaf from the sent root, folds the path and compares with `D_i`. Then
+   it checks the signature with the draft's `shrincs_verify` for the key
+   `pk_seed || zeros(16) || root`. The root must be sent: the draft's message hash takes it as an
+   input.
 
 The verifier needs no view key, no pool and no index.
 
