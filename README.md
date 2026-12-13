@@ -17,6 +17,88 @@ prototype). Spends are unlinkable to anyone without the view key. A normal spend
 runs out, or signing state is lost, the signer uses a stateless 4,395-byte fallback based on a
 zero-knowledge proof. Several fallback inputs of one wallet can share one proof.
 
+## FAQ
+
+Short answers, no cryptography needed. Details are further down and in the paper.
+
+**What does this add?**
+
+An xpub for post-quantum keys. A wallet hands a server a view key. The server derives fresh
+addresses and cannot spend. Spends do not link to each other on chain. SHRINCS alone cannot do
+this: only the signer can make a new public key.
+
+**Does it need its own soft fork?**
+
+No. Normal spends need only what any SHRINCS deployment on P2MR needs.
+
+| Needed for | Consensus change | Specific to this scheme? |
+|---|---|---|
+| Normal spends | P2MR outputs (BIP 360, draft) | No |
+| Normal spends | A SHRINCS signature opcode. Neither draft defines one yet | No |
+| Normal spends | Stack elements above 520 bytes, as any hash-based signature needs | No |
+| Unlinkable fallback (optional) | An opcode that checks the fallback proof | Yes |
+
+The derivation itself is a wallet standard, like BIP32. Nodes never see it. To a node, a normal
+spend is a script-path spend with an ordinary SHRINCS key in the leaf.
+
+**What if the proof opcode never ships?**
+
+Then the fallback leaf holds a plain hash-based key instead. The normal path is unchanged. The cost:
+fallback spends of one wallet link to each other. This repo implements the proof fallback only.
+
+**What if the soft fork ships no SHRINCS opcode at all?**
+
+Then the normal path has no opcode and this scheme does not apply. It needs a stateful or one-time
+hash-based signature check. A fork with only a stateless scheme such as SLH-DSA is not enough.
+
+**Why not keep BIP32 on the Schnorr path and add one post-quantum key as backup?**
+
+That works until a quantum computer exists, and an address here can carry a Schnorr leaf too. After
+that day:
+
+- The Schnorr leaf is unsafe, so every spend goes through the backup.
+- The backup key cannot be re-derived per address. All backup spends of an account show the same
+  key and link to each other.
+- Each backup spend is a stateless signature of several KB (5,777 bytes with SHRINCS).
+- An EC xpub gives a quantum attacker every child private key. Every xpub handed to a server
+  becomes a spend key.
+
+This scheme is for that period: post-quantum everyday spends that stay watch-only derivable and
+unlinkable.
+
+**What does a spend cost?**
+
+Per input, serialized witness. The first and last two rows are measured (`examples/05_p2mr.py`).
+
+| Input | Witness bytes | vbytes |
+|---|---:|---:|
+| P2TR key spend | 66 | 57.50 |
+| One SHRINCS key in a P2MR leaf, no HD (computed, not built) | 605 | 192.25 |
+| HD-SHRINCS normal spend on P2MR | 733 | 224.25 |
+| HD-SHRINCS proof fallback on P2MR | 4,419 | 1,145.75 |
+
+HD costs 128 bytes per spend on P2MR: four 32-byte hashes in the control block.
+
+**What is the catch?**
+
+- The view key grows. It is `49 + 16N` bytes for `N` normal-path addresses, 16,433 bytes for 1,024.
+  A BIP32 xpub is constant size.
+- The signer keeps state: which one-time keys are used. A wallet restored from seed has lost that
+  state and must use the fallback for its existing addresses.
+- When the `N` are used up, the signer hands out more, or spends fall back.
+
+**Which cryptography does it rely on?**
+
+- Normal spends: SHA-256 only, the same as SHRINCS.
+- Proof fallback: also AES-128 and a VOLE-in-the-Head proof. One of the AES assumptions is not
+  standard (see Status).
+- No elliptic curves, no lattices.
+
+**Can I use it?**
+
+No. It is a research prototype. It is not peer reviewed, the opcodes do not exist, and the anchor
+signature is a simplified stand-in for SHRINCS.
+
 ## Results
 
 Witness bytes, excluding transaction framing. From the evaluation table in `paper/hdshrincs.tex`.
