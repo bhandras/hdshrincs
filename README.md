@@ -304,14 +304,19 @@ Hash-only mode (`tests/test_hashonly.py`, no proof library needed):
 - A projection identity for a fixed assignment of anchors (small, see `lean/README.md`).
 - Byte counts.
 
-**Not done for hash-only mode.**
+**Hash-only mode on P2MR.** Paper section "Security of the hash-only mode".
 
-- No theorem is restated for it.
-- The unlinkability claim is the statement in "Hash-only mode", argued informally.
+- Both theorems are restated and proved on paper: view-key holders cannot spend, and spends are
+  unlinkable except that fallback spends show which of the `M` stateless keys they use.
+- The case split of the first one is machine-checked (`lean/HdShrincs/HashOnly.lean`).
+- One referee pass by a second model. It found a wrong hash term, a missing signing limit and two
+  false steps in the unlinkability proof. All are repaired. The repaired version was not re-refereed.
+- Known weakness, by design of the leaf: a view-key holder attacks the blind slots with as many
+  targets as there are leaves under one seed. See "Blind slots" in "Hash-only mode".
 - The stateless signature is a stand-in, not the SHRINCS reference code.
 
-**Not proved for the P2MR encoding.** The two theorems are stated for the native format. Only the
-tree-binding step is redone for P2MR.
+**Not proved for the proof fallback on P2MR.** The original two theorems are stated for the native
+format. Only the tree-binding step is redone for the P2MR proof leaf.
 
 **Proved on paper only.**
 
@@ -464,7 +469,8 @@ Fallback leaf script, 50 bytes, the same template as an option leaf:
 `0x30 || pk_seed_m || stateless_root_m || blind_i || OP_CHECKSHRINCS`
 
 - It is a SHRINCS key with the stateful part disabled. The per-address blind sits in the
-  stateful-root slot. Nobody can make a stateful signature that recomputes to it.
+  stateful-root slot. Making a stateful signature that recomputes to it is a 128-bit hash search,
+  minus the multi-target loss in "Blind slots" below.
 - An option leaf is the mirror image: the blind sits in the stateless-root slot.
 - The wallet has `M` stateless keys. Address `i` uses key `m = PRF(C, "slpick", i) mod M`.
   `pk_seed_m = PRF(C, "slseed", m)[:16]`, `blind_i = PRF(C, "slblind", i)[:16]`.
@@ -516,7 +522,26 @@ With `F` fallback spends the expected number of linked pairs is `F(F-1)/(2M)`.
 | 10 | 1,024 | 0.044 | 0.96 |
 | 100 | 1,024 | 4.8 | |
 
-The unlinkability claim for this mode is the table above, argued informally. No theorem is restated.
+This is now a theorem (paper, "W-UNL, hash-only mode"): without the view key, nothing links two
+addresses except a shared stateless key. Two fallback spends of the same address always link, as
+they share the address.
+
+### Blind slots
+
+Found while writing the proofs. Not fixed in the prototype.
+
+- What triggers it: the blind sits in a root slot, and the opcode accepts any signature whose
+  recomputed root equals that slot.
+- What an attacker does: makes a key of their own under an honest seed and varies one tree node.
+  Each try gives a new root. A hit on the blind of any leaf under that seed lets them sign for
+  that address. The root does not depend on the message (checked on the prototype's verifier).
+- Who: someone who knows unopened blinds, so a view-key holder.
+- Cost: about `2^128 / lambda` hashes, where `lambda` is the number of funded leaves under one seed.
+  `2^16` funded addresses and `M = 64` give about `2^118`. The whole `2^32` index space gives `2^102`.
+- Fix: put a constant in the unused slot and commit the blind elsewhere in the leaf:
+  `<blind> OP_DROP <seed || root || zeros(16)> OP_CHECKSHRINCS`. One target per seed. 18 more bytes
+  per spend (733 to 751 fast, 5,866 to 5,884 fallback). The draft already suggests the constant.
+- The native format is not affected. The P2MR proof mode's option leaves are.
 
 ### Measured numbers
 
@@ -569,8 +594,10 @@ From the paper:
 3. Test the proof verifier against a prover that skips its own consistency check.
 4. Specify top-up: epochs, index ranges, descriptor format.
 5. Human cryptographic review.
-6. Replace the stateless stand-in with the SHRINCS reference code, and restate the unlinkability
-   claim for hash-only mode.
+6. Replace the stateless stand-in with the SHRINCS reference code.
+7. Decide on the constant-slot leaf (18 bytes per spend, removes the multi-target loss on the blind
+   slots).
+8. A second referee pass on the repaired hash-only proofs.
 
 ## References
 

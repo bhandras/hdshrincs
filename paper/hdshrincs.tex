@@ -31,7 +31,7 @@
 \author{hdshrincs contributors\thanks{Research draft. Not peer reviewed. Prepared with AI assistance
 (drafting and Lean proofs by Claude, independent checks by a second model; see Section~\ref{sec:method}).
 Do not use with funds.}}
-\date{December 2026, draft v0.5}
+\date{December 2026, draft v0.6}
 
 \begin{document}
 \maketitle
@@ -486,6 +486,7 @@ contains no \texttt{sorry}. Table~\ref{tab:lean} maps statements to theorems.
 Statement & Lean theorem & File\\\midrule
 A tagged Merkle path opens only the honest leaf & \lean{path\_binding} & \texttt{Merkle.lean}\\
 The same for a P2MR script tree with sorted branches & \lean{script\_binding} & \texttt{P2mr.lean}\\
+Case split of Theorem~\ref{thm:uf-ho} (hash-only mode) & \lean{HashOnly.forgery\_reduces} & \texttt{HashOnly.lean}\\
 Accepted fast witness $\Rightarrow$ signature under a committed anchor & \lean{fast\_binding} & \texttt{Scheme.lean}\\
 Accepted fallback witness $\Rightarrow$ proof for $(s_i,y_i)$ bound to $(D_i,m)$ & \lean{fb\_binding} & \texttt{Scheme.lean}\\
 Wallet forgery $\Rightarrow$ fresh anchor signature or fresh proof & \lean{forgery\_reduces} & \texttt{Scheme.lean}\\
@@ -629,17 +630,230 @@ A fallback spend reveals $\mathit{pkseed}'_{m_i}$ and $S_{m_i}$. Two fallback sp
 exactly when they use the same key, and $F$ fallback spends give $F(F-1)/(2M)$ linked pairs in
 expectation: all of them for $M=1$, which is the shared backup key of~\cite{pqhd}, and 0.04 for
 $F=10$, $M=1024$. A fallback spend shares nothing with a fast spend, because the stateless keys and
-their seeds are derived separately from the anchors. We argue, but do not prove, that this is all
-an observer learns: the fast path is unchanged, and the fallback leaf hash that a fast spend shows as
-a sibling is hidden by $b'_i$. Unforgeability reduces as in Theorem~\ref{thm:uf}, with the proof
-terms replaced by the unforgeability of the stateless scheme and a $q_H/2^{128}$ term for signing
-against a slot that holds a blind. That argument is not written out or mechanised.
+their seeds are derived separately from the anchors. Section~\ref{sec:ho} states and proves unforgeability and unlinkability for this mode.
 
 \paragraph{What consensus would need.} (i) A SHRINCS signature opcode. Any post-quantum soft fork on
 P2MR needs one of this kind. (ii) Nothing else for the hash-only fallback; an opcode for the proof
 only if the unlinkable fallback is wanted. (iii) A stack element limit above 520 bytes for
 signatures and proofs. A Schnorr leaf can sit beside the fallback leaf for cheap spends
 before a quantum adversary exists, at no cost to the option path.
+
+\section{Security of the hash-only mode}\label{sec:ho}
+
+This section restates both theorems for the hash-only P2MR mode of Section~\ref{sec:p2mr}. The
+proof system and $\F$ are not used, so Assumptions~\ref{as:zk}--\ref{as:hprf} are not needed.
+
+\paragraph{The scheme.} Three tagged 32-byte hashes: $\mathsf{L}(s)$ for a leaf script,
+$\mathsf{B}(x,y)$ for a branch, which sorts its two inputs before hashing, and $\mathsf{S}(\ell,m)$
+for the signed message. $\mathsf{Gen}$ samples $C$, $N$ anchor secrets and $M$ stateless secrets,
+all independent and uniform. Anchor $a$ has seed $\mathit{pkseed}_a=\PRF(C,\texttt{pkseed},a)$ and
+root $T_a$. Stateless key $k$ has seed $p'_k=\PRF(C,\texttt{slseed},k)$ and root $S_k$. The view key
+is $\V=(K,C,T_1,\dots,T_N,S_1,\dots,S_M)$. For address $i$, the PRF under $C$ gives $K$ distinct
+anchor indices $a_{i,0},\dots,a_{i,K-1}$, blinds $b_{i,j}$ and $b'_i$ of 16 bytes, and a key index
+$k_i\in\{1,\dots,M\}$. The leaf scripts are
+\[
+ o_{i,j}=(\mathit{pkseed}_{a_{i,j}},\ b_{i,j},\ T_{a_{i,j}}),\qquad
+ f_i=(p'_{k_i},\ S_{k_i},\ b'_i),
+\]
+and $D_i=\mathsf{B}(\rho_i,\mathsf{L}(f_i))$ with $\rho_i$ the root of the balanced
+$\mathsf{B}$-tree over $\mathsf{L}(o_{i,0}),\dots,\mathsf{L}(o_{i,K-1})$.
+A fast spend of $(i,m)$ chooses an anchor $a_{i,j}$ by Rule A and outputs
+$(\sigma,o_{i,j},\mathit{path})$ with $\sigma$ an anchor signature on
+$\mu=\mathsf{S}(\mathsf{L}(o_{i,j}),m)$. A fallback spend outputs $(\sigma,f_i,\mathit{path})$ with
+$\sigma$ a stateless signature under key $k_i$ on $b'_i\,\|\,\mathsf{S}(\mathsf{L}(f_i),m)$.
+$\mathsf{Verify}(D,m,(\sigma,s,\mathit{path}))$ parses $s=(p,u,t)$, folds $\mathsf{L}(s)$ along the
+path with $\mathsf{B}$ and compares the result with $D$, sets $\mu=\mathsf{S}(\mathsf{L}(s),m)$, and
+then accepts iff $\mathsf{SLVerify}(p,u,\,t\|\mu,\,\sigma)=1$ when $\sigma$ is a stateless
+signature, and iff $\Root(p,\mu,\sigma)=t$ otherwise. The verifier does not know which leaves are
+options.
+
+\begin{assumption}[Stateless signature]\label{as:sl} Keys are generated as in the scheme: $C$ is
+uniform, $p'_k=\PRF(C,\texttt{slseed},k)$, and the $M$ stateless secrets are independent and
+uniform. Given $C$, all $S_k$ and a signing oracle that signs at most $2^{40}$ messages per key, it
+is hard to output $(k,X^\ast,\sigma^\ast)$ with $\mathsf{SLVerify}(p'_k,S_k,X^\ast,\sigma^\ast)=1$
+and $X^\ast$ never signed under key $k$. Advantage $\Adv^{\mathrm{sl}}$.
+\end{assumption}
+\begin{assumption}[Disabled slots]\label{as:slot} Generate a wallet as in the scheme and give the
+adversary $\V$ and every secret key. It is hard to output $(i,j,X,\sigma)$ with
+$\mathsf{SLVerify}(\mathit{pkseed}_{a_{i,j}},b_{i,j},X,\sigma)=1$, or $(i,\mu,\sigma)$ with
+$\Root(p'_{k_i},\mu,\sigma)=b'_i$. Advantage $\Adv^{\mathrm{slot}}$.
+\end{assumption}
+
+\begin{remark}[The slot term is a multi-target term]\label{rem:slot}
+Both verifiers end by comparing the slot with an output of $\Hs$ that is keyed with the seed.
+\emph{Upper bound.} Model $\PRF(C,\cdot)$ as a random oracle independent of $\Hs$, as in
+Remark~\ref{rem:f}; PRF security alone does not give this, because the adversary holds $C$. The
+blinds are then fixed independently of $\Hs$, and a query under one seed can only hit the blinds of
+the leaves that carry that seed. Let $\lambda$ be the largest number of leaf scripts of the wallet
+that carry the same seed value. Then $\Adv^{\mathrm{slot}}\le\lambda\,q_H/2^{128}$. If the $N+M$
+seeds are distinct (they are except with probability $(N+M)^2/2^{129}$) an address has at most one
+leaf per seed and $\lambda\le I$. On average a stateless seed is carried by $I/M$ leaves and an
+anchor seed by $IK/N$.
+
+\emph{Matching strategy.} The bound is met. For a fallback leaf: build a stateful key under the
+honest seed $p'_k$, keep its first one-time key, and vary the node that is hashed with it to give
+the root. Each new value gives a new root at the cost of one hash, and the root does not depend on
+the message (checked on the prototype's verifier). When the root equals the blind $b'_i$ of any address with $k_i=k$, sign that
+address's $\mu$ with a kept one-time key. For an option leaf: do the same with the top tree of a
+stateless key under $\mathit{pkseed}_a$; after a match, vary the signature randomiser until the
+message hash selects a leaf in the kept half, about two tries. Both searches have as many targets
+as there are blinds under that seed, so the work is about $2^{128}/\lambda$ hashes. The view key
+gives the blinds of unopened leaves. Without it only the blinds of opened leaves are known.
+
+\emph{Size.} The loss is $\log_2\lambda$ bits. For the whole index space, $I=2^{32}$ and $M=64$,
+that is about 26 bits. What matters in practice is the number of funded addresses under one seed:
+about 10 bits for $2^{16}$ funded addresses and $M=64$. The loss comes from putting the blind into
+a root slot. A leaf of the form $\langle\mathit{blind}\rangle\ \texttt{OP\_DROP}\ \langle\mathit{seed}
+\,\|\,\mathit{root}\,\|\,0^{16}\rangle\ \texttt{OP\_CHECKSHRINCS}$ sets the unused slot to a
+constant, as the draft suggests. Then there is one target per seed whatever $\lambda$ is, and the
+blind is still committed by the leaf hash. It costs 18 bytes per spend. The same remark applies to
+the option leaves of the proof mode in Section~\ref{sec:p2mr}. The prototype does not do this.
+\end{remark}
+
+\begin{theorem}[W-UF, hash-only mode]\label{thm:uf-ho}
+Let the wallet answer at most $2^{40}$ fallback queries per stateless key. Let $q_{gen}$ be the
+number of evaluations of $\PRF(C,\cdot)$ needed to derive the leaf scripts of all $I$ indices, and
+let $q_H$ count all queries to $\mathsf{L}$, $\mathsf{B}$ and $\mathsf{S}$, including those of the
+game. Under Assumptions~\ref{as:ro}--\ref{as:sig}, \ref{as:sl} and~\ref{as:slot}, for every
+adversary $\mathcal{A}$ there are adversaries with similar running time such that
+\[
+ \Adv^{\mathrm{w\text{-}uf}}(\mathcal{A}) \;\le\;
+ \Adv^{\mathrm{sig}} + \Adv^{\mathrm{sl}} + \Adv^{\mathrm{slot}}
+ + \Adv^{\mathrm{prf}}_{q_{gen}} + \frac{(I(K+1))^2}{2^{129}} + \frac{q_H^2}{2^{257}} .
+\]
+\end{theorem}
+\begin{proof}
+\emph{Key event.} Let $E_C$ be the event, over the key generation, that two of the $I(K+1)$ leaf
+scripts of the wallet are equal. A distinguisher that has oracle access to $\PRF(C,\cdot)$ and
+generates the anchors and stateless keys itself can test $E_C$ with $q_{gen}$ evaluations. Under a
+random function two equal scripts need two equal 16-byte outputs: equal blinds for two option
+scripts or two fallback scripts, equal seeds for an option script and a fallback script. So
+$\Pr[E_C]\le\Adv^{\mathrm{prf}}_{q_{gen}}+(I(K+1))^2/2^{129}$.
+
+\emph{Hash event.} Call \textsf{Bad} the event that two distinct queried inputs, by the adversary
+or by the game, give the same 32-byte output. Inputs are compared with their tag, and an input of
+$\mathsf{B}$ is an unordered pair. So \textsf{Bad} includes a leaf digest that equals a branch
+digest. $\Pr[\textsf{Bad}]\le\binom{q_H}{2}/2^{256}$. A second-preimage event on the honest values
+would not be enough here: the adversary chooses the messages. It could look for
+$\mathsf{S}(\ell,m)=\mathsf{S}(\ell,m')$ among its own queries, ask for a spend of $m$ and present
+the same witness for $m'$.
+
+\emph{Case split.} Let $H'$ agree with the oracles on every queried input and send each unqueried
+input to a fresh symbol of its own, as in the proof of Theorem~\ref{thm:uf}. The game derives
+address $i^\ast$ and verifies $w^\ast$, so all digests of the tree of $i^\ast$, the values it
+signed and the verification of $w^\ast$ are on queried inputs and do not change under $H'$. Outside
+$E_C$ and \textsf{Bad} the hypotheses of the Lean theorem \lean{HashOnly.forgery\_reduces} hold for
+$H'$ and $i^\ast$. \lean{hb}: another input with a digest of the tree of $i^\ast$ is either queried,
+which is \textsf{Bad}, or unqueried, and then its value is a fresh symbol. \lean{hsm}: the same
+argument for $\mathsf{S}$, for every recorded $(i,m)$ and every leaf script $s$ of address $i$.
+\lean{hone}: a script of another address is not a leaf of $i^\ast$ by $\lnot E_C$. The theorem
+speaks about the submitted witness $w^\ast=(\sigma^\ast,s^\ast,\cdot)$ and the value
+$\mu^\ast=\mathsf{S}(\mathsf{L}(s^\ast),m^\ast)$ that the verifier computed. It gives one of four
+cases:
+\begin{enumerate}[nosep,label=(\alph*)]
+\item $s^\ast=o_{i^\ast,j}$, $\Root(\mathit{pkseed}_t,\mu^\ast,\sigma^\ast)=T_t$ for
+$t=a_{i^\ast,j}$, and the signer signed $\mu^\ast$ under no anchor with that seed and root;
+\item $s^\ast=f_{i^\ast}$, $\mathsf{SLVerify}(p'_k,S_k,\,b'_{i^\ast}\|\mu^\ast,\sigma^\ast)=1$ for
+$k=k_{i^\ast}$, and the signer signed $b'_{i^\ast}\|\mu^\ast$ under no key with that seed and root;
+\item $s^\ast=o_{i^\ast,j}$ and $\sigma^\ast$ is a stateless signature that verifies against the
+blind $b_{i^\ast,j}$;
+\item $s^\ast=f_{i^\ast}$ and $\sigma^\ast$ is an anchor signature with
+$\Root(p'_{k},\mu^\ast,\sigma^\ast)=b'_{i^\ast}$.
+\end{enumerate}
+Why (a) and (b) are fresh: if the signer had signed $\mu^\ast$, it was as
+$\mathsf{S}(\mathsf{L}(s),m)$ for a recorded $(i,m)$ and a script $s$ of address $i$. By \lean{hsm}
+the inputs agree, so $m=m^\ast$ and $\mathsf{L}(s)=\mathsf{L}(s^\ast)$; by \lean{hb} $s=s^\ast$; by
+\lean{hone} $i=i^\ast$; so $(i^\ast,m^\ast)$ was recorded.
+
+\emph{Case (a).} A reduction receives $C$, the roots $T_t$ and a signing oracle from the game of
+Assumption~\ref{as:sig}, generates the stateless keys itself, answers fast queries with the oracle
+(at most $d+1$ per anchor) and outputs $(t,\mu^\ast,\sigma^\ast)$.
+\emph{Case (b).} A reduction receives $C$, the roots $S_k$ and a signing oracle from the game of
+Assumption~\ref{as:sl}, generates the anchors itself and outputs
+$(k,\,b'_{i^\ast}\|\mu^\ast,\sigma^\ast)$. It answers fallback queries with the oracle, which is
+where the limit of $2^{40}$ per key is used. The messages signed under key $k$ are
+$b'_i\|\mathsf{S}(\mathsf{L}(f_i),m)$ for fallback queries $(i,m)$ with $k_i=k$. Both parts have
+fixed length. If the output were one of them, then $f_i$ has the seed, root and blind of
+$f_{i^\ast}$ and $\mu^\ast=\mathsf{S}(\mathsf{L}(f_i),m)$, which case (b) excludes.
+\emph{Cases (c) and (d).} A reduction that generates the whole wallet itself outputs
+$(i^\ast,j,\,T_{a_{i^\ast,j}}\|\mu^\ast,\sigma^\ast)$ in case (c) and
+$(i^\ast,\mu^\ast,\sigma^\ast)$ in case (d), and wins the game of Assumption~\ref{as:slot}.
+\end{proof}
+
+\begin{definition}[W-UNL up to stateless keys]\label{def:unl-ho}
+As Definition~\ref{def:unl}, with this ideal game. $M$ stateless key pairs with independent uniform
+seeds and secrets are generated once. Every index $i$ has its own independently generated wallet
+$W_i$ and an independent uniform $k_i\in\{1,\dots,M\}$. The fallback leaf of $W_i$ is
+$(p'_{k_i},S_{k_i},b'_i)$ with a blind of its own, and its fallback spends are signed with the
+shared key $k_i$. Fast queries go through the scheduler as before.
+\end{definition}
+The ideal game keeps one thing in common between addresses: the stateless key, from the first
+derivation of the address on. So the definition allows every effect of sharing those $M$ keys and
+of the common scheduler, and nothing else. What an observer sees is the seed and root of the key,
+not the number $k_i$. For $F$ fallback spends of $F$ distinct addresses, chosen without looking at
+earlier spends, the expected number of pairs with the same key is $F(F-1)/(2M)$. Two fallback
+spends of one address always share the key, as they share the address.
+
+\begin{theorem}[W-UNL, hash-only mode]\label{thm:unl-ho}
+Let $q_a$ be the number of distinct indices the adversary names in any query. Under
+Assumptions~\ref{as:ro} and~\ref{as:prf} and Rule A,
+\[
+ \Adv^{\mathrm{w\text{-}unl}}(\mathcal{A}) \;\le\;
+ (2q_a+3)\,\Adv^{\mathrm{prf}} + \frac{2\,q_a\,q_H + (q_a(K+1))^2}{2^{128}} .
+\]
+The bound does not depend on the unforgeability of either signature.
+\end{theorem}
+\begin{proof}
+Apply these hybrids to each game.
+\begin{description}[nosep,leftmargin=1.5em]
+\item[H1.] Replace $\PRF(C,\cdot)$ by a random function: once in the real game, once per wallet in
+the ideal game. Seeds, blinds, pick sets and key indices are now uniform and independent. The
+prototype also derives the anchor secrets and the stateless secrets from the wallet seed, with two
+more PRF keys; replace those too. That is at most three keys in the real game and two per wallet in
+the ideal game, whose shared stateless keys are uniform by definition.
+\item[H2.] Let $n=q_a(K+1)$ be the number of leaves of the queried addresses. Call a pair of leaves
+\emph{bad} if they are in one address and have equal seeds, or in two addresses, of the same type
+(two options or two fallbacks), with equal blinds, or in two addresses, of different types, with
+equal seeds. Anchor indices within an address are distinct and the two seed families are derived
+separately, so each pair is bad with probability $2^{-128}$, and some pair is bad with probability
+at most $\binom{n}{2}/2^{128}$. With no bad pair all scripts are distinct and an address has at
+most one leaf per seed value.
+
+Now sample every leaf digest $\mathsf{L}(o_{i,j})$, $\mathsf{L}(f_i)$ uniformly and independently,
+and program $\mathsf{L}$ on the script when the leaf is first opened. Branch digests are computed
+from the leaf digests as before. The adversary sees a difference only if there is a bad pair or if
+it queries $\mathsf{L}$ on a script that is still unopened at the end. An unopened script contains
+a blind that no answer depends on, so it can be sampled at the end of the game and compared with
+the earlier guesses. A query names one seed, and with no bad pair at most one unopened leaf per
+address has it. So a query hits with probability at most $q_a/2^{128}$, and the step costs at most
+$(q_aq_H+\binom{n}{2})/2^{128}$ per game.
+\end{description}
+After H2 couple the two games: the same oracles, the same per-address digests and blinds, the same
+stateless keys and key indices, and the same pick sets and Rule A coins for the real wallet and
+the scheduler. By induction over the queries the answers are then identically distributed.
+$\mathsf{Addr}(i)$ returns a function of per-address uniform digests. Refusals coincide, because
+the scheduler runs the real wallet's allocation. The first fast spend of address $i$ opens a script
+with a fresh blind, shows per-address sibling digests and a signature under an anchor whose seed,
+root and randomness appear in no earlier answer: in the ideal game because the anchor belongs to
+$W_i$, in the real game because Rule A assigns an anchor to one address and, after H2, unopened
+leaves do not depend on anchors. Sorted branches show no left or right. If $K$ is not a power of
+two the length of the path shows the depth of the leaf, which is a function of its position, and
+the position has the same uniform law in both games by Lemma~\ref{lem:pos}. Later fast spends of
+$i$ show the same script and path and continue that anchor's signing state. A fallback spend of
+address $i$ shows the seed and root of stateless key $k_i$, the blind $b'_i$, the digest $\rho_i$
+and a signature under key $k_i$ on $b'_i\|\mathsf{S}(\mathsf{L}(f_i),m)$. The digest
+$\mathsf{L}(f_i)$ shown by a fast spend and the $\rho_i$ shown by a fallback spend belong to the
+same tree in both games, in either order. Hence the transcripts are identically distributed.
+\end{proof}
+
+\begin{remark}
+The term $q_aq_H/2^{128}$ uses only that at most $q_a$ unopened leaves share a seed. The typical
+number is $q_aK/N$ for an anchor seed and $q_a/M$ for a stateless seed. The native format has a
+per-address salt in every hash input and does not have this factor. A revealed anchor does not help
+to find the other addresses that picked it: their leaves differ by an unseen blind. Refusals are
+outside this: with $K=1$, a refused first fast spend shows that the address picked an anchor that
+is already assigned. The ideal game has the same refusals, as in Definition~\ref{def:unl}.
+\end{remark}
 
 \section{Limitations and open problems}\label{sec:limits}
 \begin{itemize}[nosep]
@@ -648,8 +862,11 @@ before a quantum adversary exists, at no cost to the option path.
 SLH-DSA key as the fallback: 5.8~KB and linkable once its pool is spent.
 \item \textbf{Assumption~\ref{as:hprf}} needs cryptanalytic attention or the standard-direction
 relation at about 616 more proof bytes.
-\item \textbf{Hash-only mode.} No theorem is stated for it. Its unlinkability claim is weaker by
-design (fallback spends sharing a key link) and is argued informally.
+\item \textbf{Hash-only mode.} Theorems~\ref{thm:uf-ho} and~\ref{thm:unl-ho} are paper proofs with
+a Lean case split, refereed once (Section~\ref{sec:method}). Unlinkability holds up to the
+stateless key by design. A holder of the view key gains $\log_2\lambda$ bits against the blind
+slots (Remark~\ref{rem:slot}); the prototype does not use the constant-slot leaf that removes
+this. The signed-message hash is 32 bytes, so the collision term is at the 128-bit level.
 \item \textbf{Anchor parameters.} The $w=256$ set is a size experiment. Its verification cost and
 its concrete security were not analysed here beyond the counts in Section~\ref{sec:eval}.
 \item \textbf{Anchor scheme.} We assume Assumption~\ref{as:sig}. The message hash is keyed with
@@ -684,7 +901,13 @@ content filter before it wrote a report; the three points visible in its log (th
 between \textsf{Bad} and \lean{Prims.Binds}, the scheduler's pick sets, and independence of the
 keys) are fixed here. The repaired proofs have not had a complete second review. The later changes to the fallback
 (the smaller circuit, the salt as outer key, the shared proof) were made after that pass and were
-not refereed at all. Its prompts and answers are in \texttt{docs/research/codex/}.
+not refereed at all. Section~\ref{sec:ho} had one referee pass by the same model. It found that the
+hash term of Theorem~\ref{thm:uf-ho} missed a collision on the signed-message hash, that the
+signing limit of the stateless key was not a hypothesis, two false steps in the proof of
+Theorem~\ref{thm:unl-ho} (seed collisions, and equality of scripts of different types), and that
+the Lean conclusion was not tied to the submitted witness. This version contains the repairs; they
+were not refereed again. The matching strategy in Remark~\ref{rem:slot} follows the referee's
+description and was checked on the prototype for the stateful verifier only. Its prompts and answers are in \texttt{docs/research/codex/}.
 Nothing here has had human cryptographic review.
 
 \begin{thebibliography}{9}

@@ -432,3 +432,46 @@ only to other fallback spends of the same key.
 
 **Not done.** No theorem is restated for this mode. The linking claim is argued informally. The
 stateless stand-in is not the SHRINCS reference.
+
+## 2026-12-13: hash-only mode, proofs and referee pass
+
+Paper section "Security of the hash-only mode". Lean: `lean/HdShrincs/HashOnly.lean`.
+Referee prompt and report: `docs/research/codex/referee-hashonly-prompt.md`, `referee-hashonly-answer.md`.
+
+What is proved (paper, one wallet, classical adversary):
+
+- W-UF. Bound: anchor signature + stateless signature + disabled slots + PRF
+  + `(I(K+1))^2 / 2^129` + `q_H^2 / 2^257`. Hypothesis: at most 2^40 fallback signatures per
+  stateless key.
+- W-UNL up to stateless keys. Bound: `(2 q_a + 3) Adv_prf + (2 q_a q_H + (q_a (K+1))^2) / 2^128`.
+  Uses no signature assumption. The ideal game shares the `M` stateless keys between addresses and
+  nothing else.
+- Lean: an accepted witness for a fresh (index, message) pair is a fresh anchor signature, a fresh
+  stateless signature, or a signature that hits a blind slot. Axioms: `propext`.
+
+What the referee (astra 6.3, high) found, all repaired:
+
+| Finding | Kind | Repair |
+|---|---|---|
+| Hash term missed a collision on the signed-message hash: find `S(l, m) = S(l, m')`, get a spend of `m`, present it for `m'` | wrong bound | `Bad` is now any collision among queried inputs, `q_H^2 / 2^257` |
+| 2^40 signing limit used inside the reduction but not a hypothesis | missing hypothesis | added to the theorem |
+| PRF evaluation count not specified | presentation | `q_gen`, defined in the theorem |
+| "At most one leaf per seed per address" fails when two seeds collide | gap | charged in the bad-pair event |
+| "Equal scripts need equal blinds" is false across leaf types | gap | bad-pair table: one 2^-128 event per pair |
+| Expected linked pairs `F(F-1)/(2M)` wrong for repeated spends of one address | wrong claim | stated for distinct addresses |
+| Path length shows leaf depth when `K` is not a power of two | gap | position lemma cited |
+| Lean `Break` did not mention the submitted witness | formalization gap | `Break` is now indexed by index, message and witness |
+| "Only a view-key holder" too strong for the slot attack | presentation | reworded: opened leaves show their blind |
+
+Not accepted as stated: the referee's `(q_a + 1) Adv_prf`. The prototype derives anchor and
+stateless secrets with further PRF keys, so the paper keeps `2 q_a + 3`.
+
+New finding from the proof, not from the referee: the blind slots are a multi-target search for a
+view-key holder (`2^128 / lambda`). README, "Blind slots". The constant-slot leaf fixes it for 18
+bytes per spend. Not built.
+
+Checked here: Lean builds, no `sorry`. For the stateful verifier, the root of a self-made key
+depends on the free node and not on the message (2 messages x 2 node values gave 2 roots).
+Not checked: the stateless half of the matching strategy (argued, not run). The repaired proofs
+were not refereed again. The referee's own alternative derivations were read, not re-derived line
+by line.
