@@ -21,13 +21,153 @@ See "Hash-only mode".
 
 ## FAQ
 
-Short answers, no cryptography needed. Details are further down and in the paper.
+Short answers with numbers, no cryptography needed. Details are further down and in the paper.
+Unless a row says otherwise, numbers are for hash-only mode on P2MR with the default parameters
+(`K = 8`, anchor depth 3, w = 16). They are measured by the prototype. The sizes in the usage
+answer are pinned by `test_faq_numbers` in `tests/test_bip39.py`.
 
 **What does this add?**
 
 An xpub for post-quantum keys. A wallet hands a server a view key. The server derives fresh
 addresses and cannot spend. Spends do not link to each other on chain. SHRINCS alone cannot do
 this: only the signer can make a new public key.
+
+**How would I use it?**
+
+A shop with a hardware wallet and a web server, as with a BIP32 xpub today.
+
+```python
+from hdshrincs import bip39, hashonly as ho
+# WORDS is the BIP39 sentence. sighash is the digest of the transaction to sign.
+
+# 1. Wallet. Holds the words. 64 cheap-spend addresses, 4 stateless keys.
+seed = bip39.seed_from_words(WORDS)
+wallet = ho.Signer(seed, n=64, k=8, depth=3, m=4)
+view_key = wallet.view.encode()            # 1,125 bytes. Give it to the server.
+
+# 2. Server. No secrets, no contact with the wallet.
+server = ho.View.decode(view_key)
+script_pubkey = server.script_pubkey(7)    # address for invoice 7
+
+# 3. Wallet, later. Spend the coin that paid invoice 7.
+stack = wallet.spend(7, sighash)           # 751-byte witness
+assert ho.verify(script_pubkey, sighash, stack)
+
+# 4. Device lost. Rebuild from the words. No signing state, so fallback only.
+restored = ho.Signer(seed, n=64, k=8, depth=3, m=4, restored=True)
+stack = restored.spend_stateless(9, sighash)   # 5,884-byte witness
+```
+
+| Step | Who | Cost |
+|---|---|---|
+| Make the view key | wallet, once | 1,125 bytes for `N = 64` |
+| Derive an address | server, any index up to 2^32 | about 0.1 ms in Python, no round trip |
+| Spend a coin | wallet | 751-byte witness, 228.75 vB per input |
+| Bump the fee of that spend | wallet | 16 bytes more per bump |
+| Spend after a restore from words | wallet | 5,884-byte witness, 1,512 vB per input |
+
+Runnable versions: `examples/01_watch_only_invoices.py`, `examples/06_hash_only.py`,
+`examples/07_bip39_restore.py`.
+
+**How many addresses do I get?**
+
+- **To receive: as many as you want.** 2^32 indexes per account. The view key does not grow with
+  the number of addresses derived.
+- **To spend cheaply: `N` per view key.** A cheap spend uses up one of the `N` anchors in the view
+  key. One anchor serves one address.
+- **Signatures per address: 4** at the default depth. Their witnesses are 751, 767, 783 and 783
+  bytes. That covers fee bumps, or several coins paid to one address. The fifth signature is
+  refused and that address then spends on the fallback.
+- **Before the pool is empty, a few spends already fall back.** An address can only use one of its
+  `K = 8` picks. Simulated at `N = 1024`: 0.04% of spends fall back when half the pool is used,
+  1.7% at 80%, 4.0% at 90%.
+- **When the pool is used up:** the signer hands the server more anchors, 16 bytes each, or spends
+  fall back. The top-up format is not specified yet.
+
+**How big is the view key?**
+
+`37 + 16(N + M)` bytes in hash-only mode, `49 + 16N` in the native format. That is 16 bytes per
+cheaply spendable address. A BIP32 xpub is 78 bytes for any number of addresses.
+
+| Cheap-spend addresses `N` | View key, `M = 4` |
+|---:|---:|
+| 64 | 1,125 B |
+| 256 | 4,197 B |
+| 1,024 | 16,485 B |
+| 4,096 | 65,637 B |
+| 65,535 (the most one view key holds) | 1,048,661 B |
+
+**What does a spend cost?**
+
+Per input. All rows except the plain SHRINCS row are measured (`examples/05_p2mr.py`,
+`examples/06_hash_only.py`). Fees are rounded up.
+
+| Input | Witness bytes | vbytes | Fee at 10 sat/vB | Inputs per 1M vB |
+|---|---:|---:|---:|---:|
+| P2TR key spend | 66 | 57.50 | 575 sat | 17,391 |
+| One SHRINCS key in a P2MR leaf, no HD (computed, not built) | 605 | 192.25 | 1,923 sat | 5,201 |
+| HD-SHRINCS normal spend | 751 | 228.75 | 2,288 sat | 4,371 |
+| HD-SHRINCS normal spend, w = 256 anchors | 495 | 164.75 | 1,648 sat | 6,069 |
+| HD-SHRINCS proof fallback | 4,419 | 1,145.75 | 11,458 sat | 872 |
+| HD-SHRINCS hash-only fallback | 5,884 | 1,512.00 | 15,120 sat | 661 |
+
+A whole payment, one input and two outputs:
+
+| Transaction | vsize | Fee at 10 sat/vB |
+|---|---:|---:|
+| Taproot key spend | 154 vB | 1,540 sat |
+| HD-SHRINCS normal spend | 326 vB | 3,260 sat |
+| HD-SHRINCS hash-only fallback | 1,609 vB | 16,090 sat |
+
+- HD costs 146 bytes per spend over a plain SHRINCS key on P2MR: four 32-byte hashes in the
+  control block, plus 18 bytes for the blind in the key leaf.
+- The w = 256 row costs 8.5 times the verification hashing, and the opcode must accept a signature
+  parameter set that is not in the SHRINCS draft.
+
+**What happens when I lose the device? Do my BIP39 words work?**
+
+The words bring back every key and every address. They do not bring back the signing state.
+
+- One set of words can back a BIP32 wallet and this one. The wallet seed comes from the words
+  through hashes only.
+- The restored wallet must not use the cheap path. Every coin it finds spends on the fallback.
+- Example: sweeping 10 coins after a restore costs 10 x 1,512 = 15,120 vB for the inputs, 151,200
+  sat at 10 sat/vB. On the cheap path the same inputs are 2,287.5 vB, 22,875 sat.
+- To get cheap spends back, move the funds to a wallet made from new words.
+- Also needed for a restore: the passphrase if one was used, and `N`, `K`, depth, account number
+  and `M`. A wrong value gives a different wallet with no error.
+
+See "Restore from seed" for the steps and for what to avoid.
+
+**How private is it?**
+
+| Who | Sees |
+|---|---|
+| The view-key holder | Every address and every spend of the account, as with a BIP32 xpub. Cannot spend. |
+| A chain observer, normal spends | Nothing that links two spends. Two witnesses share no 16-byte window except a public constant (tested). |
+| A chain observer, hash-only fallback spends | Which of the `M` stateless keys a spend used. |
+
+- With `F` fallback spends, about `F(F-1)/(2M)` pairs link. 10 fallback spends: about 11 linked
+  pairs at `M = 4`, under 1 at `M = 64`, all 45 at `M = 1`.
+- The proof fallback links nothing, at the price of its own opcode.
+- Amounts, timing and the transaction graph are outside the scheme, as for any address scheme.
+
+**How strong is it?**
+
+Hash-only mode. The table gives the work at which each proved bound stops saying anything.
+
+| Attack | Classical | Quantum |
+|---|---|---|
+| View-key holder spends, via the tree and message hashes | 2^128 hash queries | about 2^83 |
+| View-key holder spends, via the unused key slot | 2^128 | about 2^63 |
+| Observer links two spends | 2^128 guesses | about 2^62 (best known attack: about 2^64) |
+| Anyone forges a signature | as SHRINCS | as SHRINCS |
+
+- The 2^63 and 2^64 figures are the level of the 16-byte hashes SHRINCS itself uses.
+- The linking figures drop with wallet size, by the square root of the number of leaves in play.
+  See "Against a quantum attacker".
+- The proofs are on paper, checked twice by a second model, with one part machine-checked in
+  Lean. No human has reviewed them.
 
 **Does it need its own soft fork?**
 
@@ -47,14 +187,13 @@ spend is a script-path spend with an ordinary SHRINCS key in the leaf.
 
 **What if the proof opcode never ships?**
 
-Use hash-only mode. It is implemented (`hdshrincs/hashonly.py`, `examples/06_hash_only.py`). The
-fallback leaf is a SHRINCS key and the normal path is unchanged. The cost:
+Use hash-only mode. The fallback leaf is a SHRINCS key and the normal path is unchanged. The cost:
 
 - The fallback witness is 5,884 bytes, against 4,419 for the proof.
 - Two fallback spends link to each other when they use the same one of the wallet's `M` stateless
   keys. Linking one to a fast spend needs a 16-byte blind: 2^128 guesses, or about 2^64 hash
   evaluations on a quantum computer.
-- The view key is `37 + 16(N + M)` bytes.
+- The view key carries `M` more 16-byte roots.
 
 **What if the soft fork ships no SHRINCS opcode at all?**
 
@@ -69,7 +208,8 @@ that day:
 - The Schnorr leaf is unsafe, so every spend goes through the backup.
 - The backup key cannot be re-derived per address. All backup spends of an account show the same
   key and link to each other.
-- Each backup spend is a stateless signature of several KB (5,777 bytes with SHRINCS).
+- Each backup spend is a stateless signature of several KB: 5,777 bytes with SHRINCS, against 751
+  for a normal spend here.
 - An EC xpub gives a quantum attacker every child private key. Every xpub handed to a server
   becomes a spend key.
 - Hash-only mode with `M = 1` is that design plus a post-quantum everyday path. Larger `M` splits
@@ -78,33 +218,15 @@ that day:
 This scheme is for that period: post-quantum everyday spends that stay watch-only derivable and
 unlinkable.
 
-**What does a spend cost?**
-
-Per input, serialized witness. All rows except the plain SHRINCS row are measured
-(`examples/05_p2mr.py`, `examples/06_hash_only.py`).
-
-| Input | Witness bytes | vbytes |
-|---|---:|---:|
-| P2TR key spend | 66 | 57.50 |
-| One SHRINCS key in a P2MR leaf, no HD (computed, not built) | 605 | 192.25 |
-| HD-SHRINCS normal spend on P2MR | 751 | 228.75 |
-| HD-SHRINCS normal spend on P2MR, w = 256 anchors | 495 | 164.75 |
-| HD-SHRINCS proof fallback on P2MR | 4,419 | 1,145.75 |
-| HD-SHRINCS hash-only fallback on P2MR | 5,884 | 1,512.00 |
-
-HD costs 146 bytes per spend on P2MR: four 32-byte hashes in the control block, plus 18 bytes
-for the blind in the key leaf.
-
-The w = 256 row costs 8.5 times the verification hashing, and the opcode must accept a signature
-parameter set that is not in the SHRINCS draft.
-
 **What is the catch?**
 
-- The view key grows. It is `49 + 16N` bytes for `N` normal-path addresses, 16,433 bytes for 1,024.
-  A BIP32 xpub is constant size.
-- The signer keeps state: which one-time keys are used. A wallet restored from seed has lost that
-  state and must use the fallback for its existing addresses.
-- When the `N` are used up, the signer hands out more, or spends fall back.
+- **The view key grows.** 16 bytes per cheaply spendable address: 16,485 bytes for 1,024. A BIP32
+  xpub is 78 bytes.
+- **The signer keeps state.** It must record each one-time key before it signs. Lost state means
+  fallback spends, about 6.6 times the fee.
+- **One signing device per set of words.** Two devices do not share state.
+- **A spend is about 4 times a Taproot spend** (228.75 against 57.5 vB per input). Most of that is
+  the SHRINCS signature, not the HD part.
 
 **Which cryptography does it rely on?**
 
@@ -113,12 +235,6 @@ parameter set that is not in the SHRINCS draft.
 - Proof fallback: also AES-128 and a VOLE-in-the-Head proof. One of the AES assumptions is not
   standard (see Status).
 - No elliptic curves, no lattices.
-
-**Do my BIP39 words work?**
-
-Yes, for the keys. The words give the wallet seed through hashes only, and one set of words can
-back a BIP32 wallet and this one. They do not hold the signing state. A wallet restored from words
-spends on the fallback path only. See "Restore from seed".
 
 **Can I use it?**
 

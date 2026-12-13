@@ -634,3 +634,13 @@ wrong `M` finds the addresses whose stateless key index happens to match and mis
 Not changed, since binding it would move every hash-only address. Documented in README and SPEC.
 
 Not done: checksum check (needs the word list), address scanner, new pool after a restore.
+
+## 2026-12-13: FAQ rewritten with numbers and a usage walk-through
+
+README FAQ now has: a four-step usage snippet (wallet, server, spend, restore), addresses per view
+key, view key sizes, fees at 10 sat/vB per input and per payment, restore cost, a privacy table and
+a strength table. Sizes quoted for the `N = 64`, `M = 4` wallet are pinned by `test_faq_numbers`.
+
+Measured for it: 1 input 2 output payment is 326 vB on the fast path, 1,609 vB on the hash-only
+fallback, 154 vB with a Taproot key-spend input. Four signatures per address at depth 3: 751, 767,
+783, 783 bytes, then the anchor is used up.

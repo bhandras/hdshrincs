@@ -7,7 +7,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from hdshrincs import bip39
+from hdshrincs import bitcoin as btc
 from hdshrincs import hashonly as ho
+from hdshrincs import p2mr
 
 WORDS = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 PARAMS = dict(n=16, k=8, depth=1, m=4)
@@ -92,6 +94,45 @@ class Bip39(unittest.TestCase):
         self.assertEqual(cold.pool._anchors[a].next, 1)
         naive = ho.Signer(seed, **PARAMS)
         self.assertEqual(naive.pool._anchors[a].next, 0)
+
+    def test_faq_numbers(self):
+        """The numbers quoted in the README FAQ, for its N = 64, M = 4 wallet."""
+        params = dict(n=64, k=8, depth=3, m=4)
+        seed = bip39.seed_from_words(WORDS)
+        wallet = ho.Signer(seed, **params)
+        view_key = wallet.view.encode()
+        self.assertEqual(len(view_key), 1125)
+        server = ho.View.decode(view_key)
+
+        def payment(i):
+            tx = btc.Tx(2, [btc.TxIn(bytes(32), 0)],
+                        [btc.TxOut(60_000, b"\x51\x20" + bytes(32)),
+                         btc.TxOut(38_000, server.script_pubkey(i + 100))], 0)
+            return tx, btc.sighash(tx, 0, [btc.TxOut(100_000, server.script_pubkey(i))])
+
+        tx, sh = payment(7)
+        stack = wallet.spend(7, sh)
+        self.assertTrue(ho.verify(server.script_pubkey(7), sh, stack))
+        tx.witnesses = [stack]
+        self.assertEqual((p2mr.witness_size(stack), tx.vsize()), (751, 326))
+        # Four signatures per address at depth 3, then the anchor is used up.
+        sizes = [p2mr.witness_size(wallet.spend(7, bytes([t]) * 32)) for t in range(3)]
+        self.assertEqual(sizes, [767, 783, 783])
+        with self.assertRaises(RuntimeError):
+            wallet.spend(7, b"\x09" * 32)
+
+        restored = ho.Signer(seed, restored=True, **params)
+        tx, sh = payment(9)
+        stack = restored.spend_stateless(9, sh)
+        self.assertTrue(ho.verify(server.script_pubkey(9), sh, stack))
+        tx.witnesses = [stack]
+        self.assertEqual((p2mr.witness_size(stack), tx.vsize()), (5884, 1609))
+
+        tx, _ = payment(7)
+        tx.witnesses = [[bytes(64)]]            # a Taproot key spend, for scale
+        self.assertEqual(tx.vsize(), 154)
+        for n, size in ((256, 4197), (1024, 16485), (4096, 65637), (65535, 1048661)):
+            self.assertEqual(37 + 16 * (n + 4), size)
 
 
 if __name__ == "__main__":
