@@ -26,6 +26,23 @@ files contain no `sorry`.
 - It assumes the transcript form. It does not model adaptive queries. The induction in the paper's
   proof of the unlinkability theorem is on paper only.
 
+## Shared native fallback proof
+
+[Batch.lean](HdShrincs/Batch.lean) models the parsed inputs of
+[`verify_fallback_batch`](../hdshrincs/pool.py) for one to 32 destinations.
+
+- `openings_iff` proves that binding for each address fixes every opening in order.
+  Lengths must match. The statement allows repeated addresses.
+- `batch_binding` proves equivalence between acceptance and the length checks, canonical
+  openings and acceptance of the submitted proof on the honest ordered pairs, destinations
+  and message. The proof checker remains abstract.
+- `context_fresh` shows that one fresh index and message pair with a unique destination
+  rules out a previously requested batch with the same destination list and message.
+
+These are deterministic steps. The model starts after parsing and uses structured contexts.
+It leaves byte encoding, extraction, simulation and batch privacy to separate arguments.
+The paper's single-input theorems do not establish security for shared proofs.
+
 ## Modelling hypothesis
 
 The hashes bind the target address. This is a second-preimage condition, not global injectivity.
