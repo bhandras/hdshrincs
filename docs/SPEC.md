@@ -94,7 +94,7 @@ layout is in "Anchor parameter sets".
 | 17 | 1 | leaf index `q` |
 | 18 | 2 | counter `ctr` |
 | 20 | 512 | 32 chain values, 16 B each |
-| 532 | 16(q+1) | auth nodes: `rest[q+1]` (omitted if `q = d`), then `leaf_{q-1} .. leaf_0` |
+| 532 | 16 min(q+1, d) | auth nodes: `rest[q+1]` (omitted if `q = d`), then `leaf_{q-1} .. leaf_0` |
 
 Root recomputation (`anchor_root_from_sig`): the kind byte selects the parameter set. Reject if it is
 unknown, the signature is too short, the tail is not a multiple of 16, or the auth count is not `q`
@@ -122,8 +122,8 @@ Input: view key, index `i`. No signer needed.
 
 ## 6. Fast witness
 
-`levels = log2(K)`. Total length: `3 + 48 + (548 + 16q) + 16(levels + 1)` for w = 16. For w = 256
-replace 548 with 292 (see "Anchor parameter sets").
+`levels = log2(K)`. Total length: `3 + 48 + (532 + 16 min(q+1, d)) + 16(levels + 1)` for w = 16. For w = 256
+replace 532 with 276 (see "Anchor parameter sets").
 
 Layout for w = 16, `K = 8`, first signature (`q = 0`):
 
@@ -140,7 +140,7 @@ Layout for w = 16, `K = 8`, first signature (`q = 0`):
 | 647 | 16 | `fb_leaf` |
 | **Total** | **663** | |
 
-Each fee bump on the same address adds one auth node, so +16 bytes.
+At depth three, successive native witnesses at K = 8 use 663, 679, 695 and 695 bytes.
 
 ## 7. Fallback witness
 
@@ -233,7 +233,7 @@ fallback inputs of one wallet.
 | One anchor serves one address. | A root revealed twice links the two spends. Any `N+1` fast spends share an anchor. |
 | Rule A: a new address takes its anchor as a function of the set of its pick indices, the set of assigned anchors and fresh coins. The prototype picks uniformly among the unassigned picks. | Never by leaf position: a "first free" rule makes `j = 0` likely in a fresh wallet and unlikely in a used one, which leaks pool occupancy. Never by anchor contents: a rule such as "smallest unused pkseed" orders the revealed seeds. Test: `test_revealed_position_is_uniform`. |
 | A caller may pass `anchor=` to follow its own plan. | The plan must obey Rule A. |
-| A fee bump reuses the address's anchor and signs with its next leaf. | The anchor is already linked to the address. Each bump adds 16 bytes. |
+| A fee bump reuses the address's anchor and signs with its next leaf. | The anchor is already linked to the address. The last two leaves have equal path length. |
 | An anchor with `d + 1` leaves allows `d + 1` signatures. | The next one raises an error. |
 | An address with no free pick must use the fallback. | `spend` raises `LookupError`. |
 | After a restore from seed alone (`Signer(..., restored=True)`), the fast path is disabled. | Used leaves are not in the seed. Reusing a leaf is unsafe. Only `spend_fallback` and `spend_fallback_batch` work. |
@@ -270,7 +270,8 @@ W256 is not in the SHRINCS draft. A signature opcode would have to accept this p
 | Chain length (steps) | 15 | 255 |
 | Target digit sum | 240 | 2040 |
 | Stateful signature, `q = 0` | 548 bytes | 292 bytes |
-| Each later leaf | +16 | +16 |
+| Additional bytes per leaf before the last | 16 | 16 |
+| Additional bytes for the final leaf | 0 | 0 |
 | Label suffix | none | `256` (`F256`, `T256`, `Hmsg256`) |
 
 The label suffix keeps the hash values of the two sets apart.
@@ -298,7 +299,7 @@ Signing grinds `ctr` until the digits sum to the target. Expected trials: 65.7 f
 | 17 | 1 | leaf index `q` |
 | 18 | 2 | counter `ctr` |
 | 20 | 256 | 16 chain values, 16 B each |
-| 276 | 16(q+1) | auth nodes, as in section 4 |
+| 276 | 16 min(q+1, d) | auth nodes, as in section 4 |
 
 For `q = 0`, `q < d`: the one auth node at offset 276 is `rest[1]`. Total 292.
 
@@ -401,7 +402,7 @@ bytes per path element, from the leaf up to the root.
 | | stack count | | 1 |
 | | **witness** | | **4,419** |
 
-Each fee bump on the same address adds 16 bytes (one more tree node in the signature). With the
+At depth three the four fast witnesses take 751, 767, 783 and 783 bytes. With the
 w = 256 set the first-use signature is 292 bytes and the P2MR fast witness is 495 bytes (K = 8).
 
 ### Spending

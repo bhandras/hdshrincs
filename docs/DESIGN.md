@@ -59,7 +59,7 @@ Fallback leaf script, 68 bytes, the same template as an option leaf:
 - The per-address blind is pushed and dropped. It is in the leaf hash and used for nothing else.
 - An option leaf is the mirror image: the stateless-root slot is `zeros(16)` and the anchor root is
   in the stateful-root slot.
-- The wallet has `M` stateless keys. Address `i` uses key `m = PRF(C, "slpick", i) mod M`.
+- The wallet has `M` stateless keys. Address `i` uses key `m = uint64be(PRF(C, "slpick", i)[:8]) mod M`.
   `pk_seed_m = PRF(C, "slseed", m)[:16]`, `blind_i = PRF(C, "slblind", i)[:16]`.
 - View key: `K (1) || C (32) || N (2) || M (2) || N anchor roots || M stateless roots`, which is
   `37 + 16(N + M)` bytes. No proof root.
@@ -76,7 +76,7 @@ Fallback leaf script, 68 bytes, the same template as an option leaf:
 | Fast | signature 548, script 68, control block 129 | 751 (495 with w = 256) |
 | Fallback | stateless signature 5,777, script 68, control block 33 | 5,884 |
 
-- The fast spend is unchanged.
+- Both P2MR variants use the same fast witness layout.
 - The fallback spend needs no signing state. It works for a signer restored from seed and for an
   address whose anchors are all used.
 

@@ -14,10 +14,10 @@ The quantum model allows superposition queries to the public hashes. Wallet requ
 |---|---|---|---|
 | Hash-only P2MR (README) | W-UF and W-UNL up to shared fallback keys | Both, with the same leakage | Script binding and four W-UF cases |
 | Native, single proof | W-UF and W-UNL | Open | Merkle binding and two W-UF cases |
-| P2MR with proof fallback | Both open for this encoding | Open | Script binding only |
-| Native, shared proof across inputs | Single-input theorems do not cover the batch | Open | Size arithmetic (see [Lean inventory](../lean/README.md) for additional lemmas) |
+| P2MR with proof fallback | Both open for this encoding | Open | Script binding and [three verifier cases](https://github.com/bhandras/hdshrincs/pull/5) |
+| Native, shared proof across inputs | Single-input theorems do not cover the batch | Open | Size arithmetic and [ordered opening binding](https://github.com/bhandras/hdshrincs/pull/4) |
 
-The paper gives conditional arguments. No independent human cryptographic review has been reported.
+The linked PRs contain the additional Lean results. The paper gives conditional arguments. No independent human cryptographic review has been reported.
 The [Lean inventory](../lean/README.md) lists the exact statements and hypotheses.
 The [TeX source](../paper/hdshrincs.tex) uses stable labels such as `thm:uf-ho` for the results below.
 
@@ -58,7 +58,8 @@ Rule A lets the signer use the set of candidate indices, occupied indices and fr
 A choice based on position or key contents falls outside that argument.
 
 [Unlink.lean](../lean/HdShrincs/Unlink.lean) checks a projection identity for a fixed,
-injective assignment. The adaptive argument, joint conditioning needed for the position lemma, oracle replacements,
+injective assignment. The [position lemma PR](https://github.com/bhandras/hdshrincs/pull/3) checks the counting step for a fixed choice.
+The adaptive argument, joint conditioning needed for the position lemma, oracle replacements,
 probability bounds and quantum analysis remain on paper.
 
 ### 3. Check the model against the code
