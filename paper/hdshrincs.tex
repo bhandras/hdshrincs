@@ -31,7 +31,7 @@
 \author{hdshrincs contributors\thanks{Research draft. Not peer reviewed. Prepared with AI assistance
 (drafting and Lean proofs by Claude, independent checks by a second model; see Section~\ref{sec:method}).
 Do not use with funds.}}
-\date{December 2026, draft v0.2}
+\date{December 2026, draft v0.3}
 
 \begin{document}
 \maketitle
@@ -482,12 +482,13 @@ contains no \texttt{sorry}. Table~\ref{tab:lean} maps statements to theorems.
 \resizebox{\textwidth}{!}{\begin{tabular}{@{}lll@{}}\toprule
 Statement & Lean theorem & File\\\midrule
 A tagged Merkle path opens only the honest leaf & \lean{path\_binding} & \texttt{Merkle.lean}\\
+The same for a P2MR script tree with sorted branches & \lean{script\_binding} & \texttt{P2mr.lean}\\
 Accepted fast witness $\Rightarrow$ signature under a committed anchor & \lean{fast\_binding} & \texttt{Scheme.lean}\\
 Accepted fallback witness $\Rightarrow$ proof for $(s_i,y_i)$ bound to $(D_i,m)$ & \lean{fb\_binding} & \texttt{Scheme.lean}\\
 Wallet forgery $\Rightarrow$ fresh anchor signature or fresh proof & \lean{forgery\_reduces} & \texttt{Scheme.lean}\\
 $N+1$ addresses over $N$ anchors share one (pigeonhole) & \lean{shared\_anchor} & \texttt{Budget.lean}\\
 Projection identity for a fixed assignment (see text) & \lean{real\_factors}, \lean{ideal\_factors}, \lean{splitBij} & \texttt{Unlink.lean}\\
-Byte counts (548, 663, 4395, proof-size fit) & \lean{fast\_k8}, \lean{proof\_fit}, \dots & \texttt{Sizes.lean}\\
+Byte counts (548, 663, 4395, 733, proof-size fit) & \lean{fast\_k8}, \lean{proof\_fit}, \dots & \texttt{Sizes.lean}\\
 \bottomrule\end{tabular}}
 \caption{Machine-checked statements.}\label{tab:lean}
 \end{table}
@@ -539,6 +540,54 @@ path and 1{,}141 vB with the fallback (\texttt{examples/02\_spend\_and\_fee\_bum
 \paragraph{Time.} Fallback prove and verify take 50 to 80 ms each through Python on an Apple laptop.
 Building a pool of 64 depth-3 anchors takes under a second in Python.
 
+\section{A P2MR encoding}\label{sec:p2mr}
+
+The destination of Section~\ref{sec:scheme} is a Merkle root over $K$ option leaves and one fallback
+leaf. That is the shape of a P2MR output (BIP360~\cite{bip360}): witness version 2, and the program
+is the root of a script tree with no internal key. The prototype has this encoding
+(\texttt{hdshrincs/p2mr.py}). It assumes two opcodes that do not exist.
+
+\paragraph{Leaves.} An option leaf is the script
+$\langle \mathit{pkseed}_a \,\|\, b_{i,j} \,\|\, T_a\rangle\ \texttt{OP\_CHECKSHRINCS}$, 50 bytes. The
+48-byte push has the layout of a SHRINCS public key. The anchor root sits in the stateful-root slot.
+The blind sits in the stateless-root slot, so the leaf needs no separate nonce, and nobody can sign
+statelessly for it because no one knows a key with that root. The opcode is then a plain SHRINCS
+signature check with no knowledge of this scheme. The fallback leaf is
+$\langle x_i \| y_i\rangle\ \texttt{OP\_CHECKHDPROOF}$, 34 bytes, with
+$x_i=\PRF(C,\texttt{p2mr-x},i)$ and $y_i=\F(x_i,R)$. The option leaves form a balanced subtree and
+the fallback leaf is its sibling. Leaf and branch hashes are those of BIP341, 32 bytes, with sorted
+children. The signed message commits to the leaf hash, as the BIP342 signature message does.
+
+\paragraph{Sizes.} The witness stack is the signature or proof, the leaf script and the control
+block. Measured, serialized with length prefixes:
+
+\begin{center}\begin{tabular}{@{}lrr@{}}\toprule
+ & Native & P2MR\\\midrule
+Fast, $K=8$, first signature & 667 & 733\\
+Fast, after one fee bump & 683 & 749\\
+Fallback & 4{,}399 & 4{,}419\\\bottomrule
+\end{tabular}\end{center}
+
+The fast path costs 66 bytes more: 64 because the four siblings are 32 bytes and not 16, and 2 for
+length prefixes. Pushing the anchor root costs nothing net, because the native format carries a
+16-byte salt that P2MR does not need. Per input that is 224.25 vB against 207.75.
+
+\paragraph{What carries over.} Tree binding for this form is mechanised
+(\lean{script\_binding}, \texttt{P2mr.lean}): for an unbalanced tree with sorted branches, a script
+whose path reaches the honest root is an honest leaf, under second-preimage hypotheses on honest
+values and leaf/branch domain separation. Theorems~\ref{thm:uf} and~\ref{thm:unl} are not restated
+for this encoding. We expect the same proofs to go through: the option leaf still hides behind a
+128-bit blind, an observer of a fast spend still sees one anchor seed, one root and sibling hashes,
+and sorted branches reveal less than the native format, which sends the leaf position. Hashes are
+32 bytes here, so the $4K\,q_H/2^{128}$ term of Theorem~\ref{thm:uf} would improve. This paragraph
+is an expectation, not a proof.
+
+\paragraph{What consensus would need.} (i) A SHRINCS signature opcode. Any post-quantum soft fork on
+P2MR needs one of this kind. (ii) An opcode for the fallback proof, or a hash-only fallback leaf with
+a shared key as in~\cite{pqhd}; the tree does not care which. (iii) A stack element limit above 520
+bytes for signatures and proofs. A Schnorr leaf can sit beside the fallback leaf for cheap spends
+before a quantum adversary exists, at no cost to the option path.
+
 \section{Limitations and open problems}\label{sec:limits}
 \begin{itemize}[nosep]
 \item \textbf{Fallback assumptions.} A break of the proof system, or of Assumptions~\ref{as:ow} or
@@ -560,13 +609,9 @@ unlinkability induction and all probability bounds are paper proofs.
 \item \textbf{Lower bound.} Section~\ref{sec:lower} is a heuristic, not a theorem.
 \item \textbf{Restore.} The prototype disables the fast path after a restore from seed. It does not
 implement the new pool.
-\item \textbf{Consensus.} The destination is a Merkle root over $K$ option leaves and one fallback
-leaf, which is the shape of a P2MR output (BIP360). With a stateful hash-signature opcode an option
-leaf is the script form used in~\cite{pqhd}: a nonce (our blind), then the anchor key. We estimate
-about 735 witness bytes for that encoding against 663 here, because P2MR hashes are 32 bytes and
-the anchor root is pushed, not recomputed. This is an estimate, not an implementation. The proof
-path needs its own opcode. A hash-only fallback leaf with a shared key, as in~\cite{pqhd}, is the
-alternative: no new assumption, larger, and fallback spends link to each other.
+\item \textbf{Consensus.} The native format needs a new output type with two verifiers. The P2MR
+encoding of Section~\ref{sec:p2mr} needs two opcodes that do not exist and a way past the 520-byte
+stack element limit. The theorems are stated for the native format only.
 \item \textbf{View key leak.} As with BIP32, the holder of $\V$ sees the whole account.
 \end{itemize}
 
@@ -597,6 +642,7 @@ Zero-Knowledge Proofs for Hierarchical Deterministic Wallets'', ePrint 2026/1508
 \bibitem{faest} FAEST specification v3.0, \url{https://faest.info}.
 \bibitem{pqhd} conduition, ``Post Quantum HD Wallets with fallback SPHINCS keys'', bitcoindev mailing
 list, 28 March 2026.
+\bibitem{bip360} ``BIP 360: Pay to Merkle Root (P2MR)'', draft v0.13.0, \texttt{bitcoin/bips}, 2026.
 \bibitem{bip32} P.~Wuille, BIP32: Hierarchical Deterministic Wallets.
 \end{thebibliography}
 \end{document}

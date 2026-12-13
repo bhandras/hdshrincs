@@ -8,12 +8,13 @@ files contain no `sorry`.
 | File | Theorem | Statement |
 |---|---|---|
 | `HdShrincs/Merkle.lean` | `path_binding` | If the hashes bind an honest tree (`TreeHash.Binds`), a path that recomputes its root has the honest length and opens the honest leaf at the position its directions name. |
+| `HdShrincs/P2mr.lean` | `script_binding` | The same for a BIP 341 / BIP 360 script tree: unbalanced, sorted branches, no heights. If the hashes bind the honest tree (`ScriptHash.Binds`: second-preimage on honest leaf and branch values, and no leaf digest equals a branch digest), a script whose control-block path reaches the honest root is one of the honest leaves. |
 | `HdShrincs/Scheme.lean` | `fast_binding` | Given `P.Binds d`, an accepted fast witness contains a signature that recomputes to the root of an anchor committed in address `d`, on (destination, message). |
 | `HdShrincs/Scheme.lean` | `fb_binding` | Given `P.Binds d`, an accepted fallback witness proves that address's own statement, bound to (destination, message). In lab-v1 the statement is `(salt, y)`. There is no `x`. |
 | `HdShrincs/Scheme.lean` | `forgery_reduces` | Given `hb : P.Binds (W i)` and `hD` (no other index has the same destination), a witness accepted for a fresh (index, message) pair yields a fresh anchor signature or a fresh proof (`Break`). |
 | `HdShrincs/Budget.lean` | `budget`, `shared_anchor` | Pigeonhole only. An injection from `Fin m` into `Fin n` forces `m <= n`. `n + 1` addresses over `n` anchors: two share an anchor. |
 | `HdShrincs/Unlink.lean` | `splitBij`, `real_factors`, `ideal_factors`, `selected_free` | See below. |
-| `HdShrincs/Sizes.lean` | `stateful_first`, `fast_k8`, `fast_k8_overhead`, `fee_bump`, `fallback_total`, `fallback_saving`, `batch_of_4`, `fallback_below_shrincs_stateless`, `xpub_1024`, `proof_fit` | Byte counts, checked by `decide`: first stateful signature 548, fast witness 663 at K = 8 (67 over 596), fee bump +16, fallback 4,395 (below 5,825), saving of 240 over lab-v0, 4 fallback inputs with a shared proof 6,654, view key 16,433 at 1,024 anchors, proof size formula `3642 + 704n` fits five measured sizes (n = 1, 2, 4, 8, 16). |
+| `HdShrincs/Sizes.lean` | `stateful_first`, `fast_k8`, `fast_k8_overhead`, `fee_bump`, `fallback_total`, `fallback_saving`, `batch_of_4`, `fallback_below_shrincs_stateless`, `p2mr_fast_k8`, `p2mr_fast_overhead`, `p2mr_fee_bump`, `p2mr_fallback`, `p2mr_fallback_overhead`, `xpub_1024`, `proof_fit` | Byte counts, checked by `decide`: first stateful signature 548, fast witness 663 at K = 8 (67 over 596), fee bump +16, fallback 4,395 (below 5,825), saving of 240 over lab-v0, 4 fallback inputs with a shared proof 6,654, view key 16,433 at 1,024 anchors, proof size formula `3642 + 704n` fits five measured sizes (n = 1, 2, 4, 8, 16). |
 
 ### `Unlink.lean` is small
 

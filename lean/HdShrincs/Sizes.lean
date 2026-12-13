@@ -29,6 +29,21 @@ def fallbackBatch (n : Nat) : Nat := n * openingBytes + proofBytes n
 
 def xpubBytes (anchors : Nat) : Nat := 1 + 32 + 16 + 16 * anchors
 
+/-- A serialized witness item of `n` bytes: compact-size length, then the bytes. -/
+def item (n : Nat) : Nat := (if n < 253 then 1 else 3) + n
+
+/-- The native fast witness as one stack item, with the item count. -/
+def fastSerialized (levels q : Nat) : Nat := 1 + item (fastWitness levels q)
+
+/-- P2MR fast witness: item count, signature, 50-byte option script, control
+block of one byte and `levels + 1` siblings of 32 bytes. -/
+def p2mrFast (levels q : Nat) : Nat :=
+  1 + item (statefulSig q) + item 50 + item (1 + 32 * (levels + 1))
+
+/-- P2MR fallback witness: item count, proof, 34-byte script, control block
+with one sibling. -/
+def p2mrFallback : Nat := 1 + item (proofBytes 1) + item 34 + item (1 + 32)
+
 theorem stateful_first : statefulSig 0 = 548 := by decide
 theorem fast_k8 : fastWitness 3 0 = 663 := by decide
 theorem fast_k8_overhead : fastWitness 3 0 - (548 + 48) = 67 := by decide
@@ -37,6 +52,11 @@ theorem fallback_total : fallbackWitness = 4395 := by decide
 theorem fallback_saving : proofBytesV0 1 + 65 - fallbackWitness = 240 := by decide
 theorem batch_of_4 : fallbackBatch 4 = 6654 := by decide
 theorem fallback_below_shrincs_stateless : fallbackWitness < 5777 + 48 := by decide
+theorem p2mr_fast_k8 : p2mrFast 3 0 = 733 := by decide
+theorem p2mr_fast_overhead : p2mrFast 3 0 = fastSerialized 3 0 + 66 := by decide
+theorem p2mr_fee_bump : p2mrFast 3 1 = p2mrFast 3 0 + 16 := by decide
+theorem p2mr_fallback : p2mrFallback = 4419 := by decide
+theorem p2mr_fallback_overhead : p2mrFallback = (1 + item fallbackWitness) + 20 := by decide
 theorem xpub_1024 : xpubBytes 1024 = 16433 := by decide
 
 /-- The formula reproduces every measured proof size (1, 2, 4, 8, 16 outputs). -/

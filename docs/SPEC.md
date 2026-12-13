@@ -249,6 +249,101 @@ fallback inputs of one wallet.
   fallback.
 - Anchors are independent small trees, one per pool entry, not one SHRINCS key.
 
+## P2MR encoding (lab-v1)
+
+Source: `hdshrincs/p2mr.py`. Tests: `tests/test_p2mr.py`. Example: `examples/05_p2mr.py`.
+
+The same address, expressed as a BIP 360 (draft v0.13.0) script tree. Both opcodes are
+HYPOTHETICAL. `OP_CHECKSHRINCS` (`0xBB`) and `OP_CHECKHDPROOF` (`0xBC`) sit in BIP 342 OP_SUCCESS
+slots and do not exist. The verifier here is a template matcher, not a script interpreter. This
+encoding is separate from the native format in sections 5 to 8.
+
+### Leaf scripts
+
+Option leaf, 50 bytes. One per pick `j`, with `a = picks[j]`:
+
+| Bytes | Field |
+|---:|---|
+| 1 | `0x30` (push 48) |
+| 16 | `pk_seed = view.pkseed(a)` |
+| 16 | `blind = blinds[j]` (stateless-root slot of a SHRINCS key) |
+| 16 | `root = view.anchors[a]` (stateful-root slot) |
+| 1 | `0xBB` `OP_CHECKSHRINCS` |
+
+The push has the layout of a SHRINCS key `pk_seed || sl_root || sf_root`. The blind hides the leaf
+and acts as the per-address nonce.
+
+Fallback leaf, 34 bytes:
+
+| Bytes | Field |
+|---:|---|
+| 1 | `0x20` (push 32) |
+| 16 | `x = prf(chain, "p2mr-x", u32(i))[:16]` |
+| 16 | `y = F(x, fb_root)` |
+| 1 | `0xBC` `OP_CHECKHDPROOF` |
+
+### Tree and hashing
+
+- `leaf_hash(s) = tagged_hash("TapLeaf", [0xC0] || varint(len(s)) || s)`.
+- `branch(a, b) = tagged_hash("TapBranch", min(a, b) || max(a, b))`, children sorted
+  lexicographically.
+- `options_root` is the balanced Merkle root over the `K` option leaf hashes in order of `j`.
+- `root = branch(options_root, leaf_hash(fallback_script))`.
+- Option leaves are at depth `1 + log2 K` (4 at K = 8). The fallback leaf is at depth 1.
+- scriptPubKey: `[0x52][0x20] || root`. Witness version 2, the root is the program. No internal key.
+- `K` must be a power of two (the signer already requires it).
+
+### Signed message
+
+`signed_msg(leaf, msg) = tagged_hash("HdShrincs/p2mr/lab-v1", leaf || msg)`. It stands in for the
+BIP 342 sighash, which commits to the leaf hash. `msg` is the caller's transaction digest, for
+example `bitcoin.sighash`.
+
+### Witness stacks
+
+Script path, in order: script inputs, leaf script, control block. Control block: `[0xC1]` then 32
+bytes per path element, from the leaf up to the root.
+
+| Path | Item | Bytes | With length prefix |
+|---|---|---:|---:|
+| Fast, K = 8 | signature (first use of an anchor) | 548 | 551 |
+| | option script | 50 | 51 |
+| | control block `1 + 4 * 32` | 129 | 130 |
+| | stack count | | 1 |
+| | **witness** | | **733** |
+| Fast, after one fee bump | signature | 564 | 567 |
+| | **witness** | | **749** |
+| Fallback | proof | 4,346 | 4,349 |
+| | fallback script | 34 | 35 |
+| | control block `1 + 32` | 33 | 34 |
+| | stack count | | 1 |
+| | **witness** | | **4,419** |
+
+Each fee bump on the same address adds 16 bytes (one more tree node in the signature).
+
+### Spending
+
+- Fast: `signer._take(i, anchor)` picks and records the anchor (same rule as `Signer.spend`, section
+  9). Signature `= anchor.sign(signed_msg(leaf, msg))`. Stack `[signature, script, control]`.
+- Fallback: proof `= zk.prove([(x, y)], authority, TAG || "p2mr-fallback/" || leaf || msg)`.
+  Stack `[proof, script, control]`. Needs `./build.sh`.
+
+### Verifier: `verify(script_pubkey, msg, stack)`
+
+No view key. Steps:
+
+1. `script_pubkey` is 34 bytes, `0x52 0x20 <program>`.
+2. The stack has exactly 3 items.
+3. Control block: byte 0 is `0xC1`, the rest is a multiple of 32 bytes, at most 128 elements.
+4. `leaf = leaf_hash(script)`. Fold the path with `branch`. Compare with the program in constant
+   time.
+5. Match the script against the two templates only.
+   - 50 bytes, starts `0x30`, ends `0xBB`: `anchor_root_from_sig(sig, pk_seed, signed_msg(leaf, msg))`
+     must equal the root in the script.
+   - 34 bytes, starts `0x20`, ends `0xBC`: `zk.verify([(x, y)], proof, context)` with
+     `context = TAG || "p2mr-fallback/" || leaf || msg`.
+   - Any other script: reject.
+
 ## Changes from lab-v0
 
 - `TAG` is `b"shrincs-hd-pool/lab-v1/"`. The engine domain `D_ENGINE` is

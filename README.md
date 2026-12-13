@@ -129,6 +129,7 @@ A shared proof links its inputs to each other. Spending them in one transaction 
 ```sh
 python3 tests/test_pool.py     # fast path, no dependencies
 python3 tests/test_bitcoin.py  # Bitcoin helpers
+python3 tests/test_p2mr.py     # P2MR encoding
 ./build.sh                     # builds libtalos_voleith at a pinned commit; needs git, cmake, a C compiler
 python3 tests/test_pool.py     # now also runs the fallback path
 
@@ -147,6 +148,7 @@ for `F`, so addresses differ from a built run.
 | `examples/02_spend_and_fee_bump.py` | Builds a spend transaction, its weight and fee. An RBF bump costs 16 more bytes. Compares with P2TR and plain SHRINCS. |
 | `examples/03_restore_and_fallback.py` | A seed-only restore must use the stateless fallback. |
 | `examples/04_chain_observer.py` | What a chain observer can and cannot link. |
+| `examples/05_p2mr.py` | The same addresses as P2MR (BIP 360) script trees with hypothetical opcodes. Witness stack items, fee bump, fallback, size table. |
 
 Bitcoin helpers live in `hdshrincs/bitcoin.py`, tested by `tests/test_bitcoin.py`.
 
@@ -156,11 +158,12 @@ Bitcoin helpers live in `hdshrincs/bitcoin.py`, tested by `tests/test_bitcoin.py
 |---|---|
 | `hdshrincs/pool.py` | The scheme: view key, addresses, signer, both verifiers. |
 | `hdshrincs/bitcoin.py` | Bitcoin transaction helpers for the examples (hypothetical witness v2 output). |
+| `hdshrincs/p2mr.py` | P2MR (BIP 360) encoding of an address, with hypothetical opcodes. |
 | `hdshrincs/zk/engine.py` | ctypes wrapper for the fallback proof. |
 | `hdshrincs/zk/proof.c` | The AES relation circuit on libtalos_voleith. |
 | `build.sh` | Fetches and builds libtalos_voleith, then `proof.c`, into `.deps/`. |
-| `tests/test_pool.py`, `tests/test_bitcoin.py` | Tests and size accounting. |
-| `examples/` | Four runnable examples. |
+| `tests/test_pool.py`, `tests/test_bitcoin.py`, `tests/test_p2mr.py` | Tests and size accounting. |
+| `examples/` | Five runnable examples. |
 | `lean/` | Lean 4 formalization. See `lean/README.md`. |
 | `paper/hdshrincs.pdf`, `paper/hdshrincs.tex` | The paper: scheme, model, theorems, evaluation, limits. |
 | `docs/SPEC.md` | Byte-level specification of the lab format. |
@@ -174,9 +177,13 @@ Scope of the theorems: one wallet, classical adversary, random-oracle model.
 **Machine-checked in Lean.** Deterministic core only. See `lean/README.md`.
 
 - The case split of the unforgeability theorem, under a second-preimage hypothesis on the hashes.
+- Tree binding for the P2MR form (sorted branches, unbalanced tree): `script_binding`.
 - The pigeonhole: `N + 1` addresses over `N` anchors share one.
 - A projection identity for a fixed assignment of anchors (small, see `lean/README.md`).
 - Byte counts.
+
+**Not proved for the P2MR encoding.** The two theorems are stated for the native format. Only the
+tree-binding step is redone for P2MR.
 
 **Proved on paper only.**
 
@@ -237,10 +244,16 @@ until spent by a per-address nonce in the leaf script.
 - The two fit together. The destination here is a Merkle root over `K` option leaves and one
   fallback leaf, which is the shape of a P2MR output. An option leaf is that proposal's script form:
   a nonce (our blind), then the anchor key.
-- With P2MR and a stateful hash-signature opcode, the fast path needs no new output type. Estimated
-  witness: about 735 bytes against 663 here, because P2MR hashes are 32 bytes and the anchor root is
-  pushed, not recomputed. This is an estimate, not an implementation.
-- A Schnorr leaf can be added next to the option leaves for cheap spends today.
+- Measured, not estimated: `hdshrincs/p2mr.py` encodes the same address as a P2MR script tree and
+  `examples/05_p2mr.py` spends it. Fast witness 733 bytes at K = 8 (667 serialized native), 749 after a
+  fee bump. Fallback witness 4,419 bytes (4,399 serialized native). The extra bytes are the 50-byte
+  leaf script and the control block, which carries 32-byte hashes.
+- Both opcodes are hypothetical (`OP_CHECKSHRINCS`, `OP_CHECKHDPROOF`). The option leaf only needs a
+  SHRINCS signature-check opcode that accepts a standard 48-byte key. The anchor root goes in the
+  stateful-root slot and the blind in the stateless-root slot.
+- BIP 342 limits stack elements to 520 bytes. A 548-byte signature and a 4,346-byte proof need that
+  limit lifted or worked around, as any hash-based signature opcode would.
+- A Schnorr leaf can be added beside the fallback leaf without making the option path longer.
 - The fallback leaf can be either kind: a shared hash-based key (no new assumption, larger, links
   fallback spends) or the proof used here (needs its own opcode).
 

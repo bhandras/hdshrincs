@@ -309,8 +309,8 @@ class Signer:
             return [self._assigned[i]]
         return [a for a in self.view.picks(i) if a not in self._used]
 
-    def spend(self, i, msg, anchor=None):
-        """Fast spend. Raises LookupError when the address has no free anchor.
+    def _take(self, i, anchor=None):
+        """Allocate an anchor to address i and record it. Returns (j, anchor).
 
         An address keeps its anchor for fee bumps. A new address takes a
         uniformly random free pick. The choice must not depend on the leaf
@@ -318,8 +318,8 @@ class Signer:
         in a fresh wallet and away from 0 in a used one, which leaks how
         full the pool is. A wallet may pass `anchor` to follow its own plan,
         as long as that plan looks at anchors and never at positions.
+        Raises LookupError when the address has no free anchor.
         """
-        salt, picks, blinds, leaves, _, fb_leaf = self.view.parts(i)
         free = self.free(i)
         if anchor is None:
             if not free:
@@ -327,9 +327,15 @@ class Signer:
             anchor = free[secrets.randbelow(len(free))]
         elif anchor not in free:
             raise ValueError("anchor not available to this address")
-        j = picks.index(anchor)
+        j = self.view.picks(i).index(anchor)
         self._used[anchor] = i
         self._assigned[i] = anchor
+        return j, anchor
+
+    def spend(self, i, msg, anchor=None):
+        """Fast spend. Raises LookupError when the address has no free anchor."""
+        j, anchor = self._take(i, anchor)
+        salt, picks, blinds, leaves, _, fb_leaf = self.view.parts(i)
         dest = _dest(salt, _fold(salt, leaves), fb_leaf)
         key = self._anchors[anchor]
         sig = key.sign(dest + msg)

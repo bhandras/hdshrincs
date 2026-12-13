@@ -216,3 +216,19 @@ Considered and not done:
 - Fewer repetitions with deeper trees. Not available under the v3 parameter set, because the library's CRT tables are compiled for tau = 11.
 - Lower `T_open` below 103. Would save 16 bytes per step, but is a non-standard parameter.
 - Other one-way functions (Rain, AIM3, LowMC, MQ). They need a different proof back end and new assumptions.
+
+## 2026-12-13: P2MR encoding
+
+`hdshrincs/p2mr.py` expresses an address as a BIP 360 script tree: `K` option leaves (50 bytes, `OP_CHECKSHRINCS`, hypothetical) and one fallback leaf (34 bytes, `OP_CHECKHDPROOF`, hypothetical). Tests: `tests/test_p2mr.py`. Example: `examples/05_p2mr.py`. Details: `docs/SPEC.md`, section "P2MR encoding (lab-v1)".
+
+| Witness | Native | P2MR |
+|---|---:|---:|
+| Fast, K = 8 | 667 (663 item + 4) | 733 |
+| Fast after one fee bump | 683 | 749 |
+| Fallback | 4,399 (4,395 item + 4) | 4,419 |
+
+- Fast P2MR items: signature 548, script 50, control block 129 (4 path hashes).
+- Fallback P2MR items: proof 4,346, script 34, control block 33 (1 path hash).
+- Per input: P2MR fast 897 WU (224.25 vB) against 831 WU (207.75 vB) native. P2MR fallback 4,583 WU (1,145.75 vB) against 4,563 WU (1,140.75 vB).
+- The BIP 341 leaf hash vector passes.
+- BIP 342 caps stack elements at 520 bytes. The signature and the proof exceed it.

@@ -16,6 +16,7 @@ jobs:
       # CI does not build it.
       - run: python3 tests/test_pool.py
       - run: python3 tests/test_bitcoin.py
+      - run: python3 tests/test_p2mr.py
 
   lean:
     runs-on: ubuntu-latest

@@ -1,0 +1,108 @@
+"""The same addresses as BIP 360 P2MR script trees, spent and measured.
+
+HYPOTHETICAL OPCODES: OP_CHECKSHRINCS (0xBB) and OP_CHECKHDPROOF (0xBC) do not
+exist. The verifier is a template matcher, not a script interpreter.
+The funding outpoint is fake. Nothing here talks to a node.
+"""
+import hashlib
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from hdshrincs import bitcoin as btc
+from hdshrincs import p2mr
+from hdshrincs import pool
+
+FUNDED, PAYMENT, FEE = 100_000, 60_000, 2_000
+
+
+def build(coin, change_spk, witness=None):
+    return btc.Tx(2, [btc.TxIn(coin, 0)],
+                  [btc.TxOut(PAYMENT, b"\x51\x20" + bytes(range(32))),
+                   btc.TxOut(FUNDED - PAYMENT - FEE, change_spk)], 0,
+                  [witness] if witness else [])
+
+
+def show_stack(stack, labels):
+    for label, item in zip(labels, stack):
+        print(f"    {label:<14}{len(item):>5} bytes (+{len(btc.varint(len(item)))} length)")
+    print(f"    witness total {p2mr.witness_size(stack)} bytes")
+
+
+def annotate(script):
+    print(f"    leaf script {script.hex()}")
+    print(f"      {script[:1].hex()}  push 48")
+    print(f"      {script[1:17].hex()}  pk_seed")
+    print(f"      {script[17:33].hex()}  blind (stateless-root slot)")
+    print(f"      {script[33:49].hex()}  anchor root (stateful-root slot)")
+    print(f"      {script[49:].hex()}  OP_CHECKSHRINCS (hypothetical)")
+
+
+def main():
+    signer = pool.Signer(hashlib.sha256(b"example-05").digest(), n=64, k=8, depth=3)
+    view = signer.view
+    print("three P2MR addresses from the view key")
+    for i in range(3):
+        print(f"  {i}: {p2mr.address(view, i)}")
+        print(f"     scriptPubKey {p2mr.script_pubkey(view, i).hex()}")
+
+    coin = hashlib.sha256(b"fake regtest funding tx").digest()
+    spk = p2mr.script_pubkey(view, 0)
+    spent = btc.TxOut(FUNDED, spk)
+    change_spk = p2mr.script_pubkey(view, 1)
+
+    tx = build(coin, change_spk)
+    sh = btc.sighash(tx, 0, [spent])
+    stack = p2mr.spend(signer, 0, sh)
+    tx.witnesses = [stack]
+    print("\nfast spend, 1 input, 2 outputs")
+    show_stack(stack, ["signature", "script", "control block"])
+    annotate(stack[1])
+    print(f"    control block: 0xc1 + {(len(stack[2]) - 1) // 32} x 32 bytes "
+          f"(3 option siblings, then the fallback leaf hash)")
+    ok = p2mr.verify(spk, sh, stack)
+    print(f"    verifies: {ok}, tx vsize {tx.vsize()}")
+    assert ok
+
+    tx2 = build(coin, change_spk)
+    tx2.outputs[1].value -= 1000
+    sh2 = btc.sighash(tx2, 0, [spent])
+    stack2 = p2mr.spend(signer, 0, sh2)
+    delta = p2mr.witness_size(stack2) - p2mr.witness_size(stack)
+    print("\nfee bump, same address")
+    print(f"    witness {p2mr.witness_size(stack2)} bytes, +{delta} bytes, "
+          f"same leaf: {stack2[1] == stack[1]}, verifies: {p2mr.verify(spk, sh2, stack2)}")
+    assert delta == 16
+
+    rows = [("P2TR key spend", [bytes(btc.SCHNORR_SIG)]),
+            ("plain SHRINCS", [bytes(btc.SHRINCS_SIG), bytes(btc.SHRINCS_PK)]),
+            ("native HD-SHRINCS fast", [bytes(len(signer.spend(5, b"probe")))]),
+            ("P2MR HD-SHRINCS fast", stack)]
+
+    if pool.zk is None:
+        print("\nfallback spend skipped: run ./build.sh first")
+    else:
+        wallet = pool.Signer(hashlib.sha256(b"example-05").digest(), n=64, k=8,
+                             depth=3, restored=True)
+        ftx = build(coin, change_spk)
+        fsh = btc.sighash(ftx, 0, [spent])
+        fstack = p2mr.spend_fallback(wallet, 0, fsh)
+        print("\nfallback spend from a restored signer (no anchor state)")
+        show_stack(fstack, ["proof", "script", "control block"])
+        print(f"    leaf script {fstack[1].hex()}")
+        print(f"      20  push 32, then x (16), y (16), then bc OP_CHECKHDPROOF (hypothetical)")
+        ok = p2mr.verify(spk, fsh, fstack)
+        print(f"    verifies: {ok}")
+        assert ok
+        native = wallet.spend_fallback(2, b"probe")
+        rows += [("native fallback", [bytes(len(native))]), ("P2MR fallback", fstack)]
+
+    print("\nper input, outpoint and sequence included")
+    print(f"  {'input type':<26}{'witness B':>10}{'weight':>8}{'vbytes':>9}")
+    for name, items in rows:
+        wu = btc.input_weight(items)
+        print(f"  {name:<26}{p2mr.witness_size(items):>10}{wu:>8}{wu / 4:>9.2f}")
+
+
+if __name__ == "__main__":
+    main()
