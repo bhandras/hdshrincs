@@ -1,0 +1,181 @@
+# SHRINCS-HD: pooled anchors with a hidden fallback
+
+"The gist" below means an earlier private prototype from the same line of work. Its `hidden/` circuit is `hdshrincs/zk/proof.c` here.
+
+Research note, 2026-12-13. Continues the gist handoff. Experimental, unaudited, synthetic keys only.
+
+## Result
+
+Combine two things the earlier thread already had, each fixing the other's weakness.
+
+| | xpub | Normal spend | Fallback spend | Unlinkable spends |
+|---|---:|---:|---:|---|
+| Plain SHRINCS (no xpub) | n/a | 596 B | 5,825 B | n/a |
+| NAEST, FAEST-128f (their estimate) | 32 B + seed | 7,210 B | same | index space |
+| Gist `hidden/` direct | 49 B | 5,166 B | same | index space |
+| Gist `privacy/`, N = 8 | 288 B | 838 B | 5,954 B | 8 |
+| Gist `privacy/`, N = 1024 | 32,800 B | 1,062 B | 6,178 B | 1,024 |
+| **This note, K = 8** | **49 + 16N B** | **663 B** | **4,635 B** | **at most N addresses fast, then fallback** |
+
+- Normal spend is 67 B over plain SHRINCS (+11%). It does not grow with N.
+- Fallback is smaller than SHRINCS's own stateless fallback (5,777 B) and is unlinkable and stateless.
+- Both numbers are measured end to end by the prototype here. The fallback is 65 B of opening plus a 4,570 B proof from the gist's circuit (`hdshrincs/zk/proof.c`, direct mode, 1 input), bound to the address and the transaction digest. Prove and verify each take about 50 to 70 ms on this Mac, through Python.
+- The fallback is not a per-spend cost. It is used only when an address has no unused anchor, or after a seed-only restore.
+
+## Why two paths
+
+There are two floors. Neither path alone gets under both.
+
+**Hash-only floor: about 16 B of xpub per unlinkable spend.**
+Jonas Nick's objection to NAEST + SHRINCS stateful is the same fact: only the signer can compute a fresh stateful public key. So the viewer must be handed each fresh root in advance. A root revealed twice links the two spends, because every node recomputes it during verification.
+
+Status of this as a theorem (Codex, two rounds, see `docs/research/codex/lb-answer.md` and `docs/research/codex/lb2-answer.md`):
+
+- Not a clean unconditional theorem. Codex found two counterexamples. Both only work when the adversary has a smaller hash budget than the honest wallet (verification or key generation made artificially expensive). Neither survives a real adversary.
+- Conditional bound that does hold: `S ≥ N(λ − log2(Q·L)) − log2(1/p0)`. Conditions: the value linking the signer's secret part to the address is a full-width hash output the viewer can list but never computed, and independent wallets' verification traces do not overlap. Every Lamport/WOTS/Merkle/XMSS/SPHINCS-style design meets them.
+- Open: prove it for adversaries whose budget exceeds the cost of the honest algorithms. I expect it holds. Not needed for the design choice.
+
+**Zero-knowledge floor: about 2.3 to 2.6 KB per proof.**
+Codex reconstructed the gist's proof sizes exactly from the FAEST v3 formula (`docs/research/codex/zk-answer.md`):
+
+- Measured: `3,690 + 880·n` bytes for n inputs. Fixed part is 2,586 B of body plus a 48 B library header. 1,648 B of that is GGM tree openings.
+- No published transparent post-quantum proof gets this relation under 2 KB. Zero-witness intercepts: 2,311 B (VOLEitH, degree 2), 2,292 B (TCitH).
+
+So: hash-only is small but budgeted by xpub size. ZK has no pool budget but costs 2.6 to 4.6 KB. Use hash-only for the common case and ZK when the budget runs out or state is lost.
+
+## Scheme
+
+Signer secrets per account: chain code `C` (32 B), authority `a` (16 B), one secret per anchor.
+
+**Anchor.** A small independent unbalanced XMSS tree, the SHRINCS stateful part on its own. Depth 3 gives 4 signatures (first spend plus 3 fee bumps). Its root is 16 B. Its `pkseed = PRF(C, pkseed, t)[:16]` for anchor index `t`.
+
+**xpub.** `K ‖ C ‖ R ‖ T_0 … T_{N-1}`. `R = F(c, a)` is the fallback root. `T_a` are anchor roots. 49 + 16N bytes.
+
+**Address i** (viewer alone, K + 2 PRF calls and about 2K hashes):
+
+```text
+salt      = PRF(C, salt, i)                      16 B, revealed at spend
+picks     = K distinct pool indices from PRF(C, pick, i)
+leaf_j    = H16(salt, j, pkseed_a, T_a, blind_ij)   a = picks[j], blind_ij = PRF(C, blind, i, j)
+x, y      = PRF(C, x, i), F(x, R)
+fb_leaf   = H16(salt, x, y)
+D_i       = SHA256(salt ‖ MerkleRoot16(leaf_0..leaf_{K-1}) ‖ fb_leaf)     32 B
+```
+
+**Fast spend** (663 B at K = 8): mode, j, levels (3) ‖ salt, pkseed, blind (48) ‖ stateful signature on `D_i ‖ tx` (548, +16 per fee bump) ‖ log2 K siblings and fb_leaf (64).
+Verifier recomputes the anchor root from the signature, then the leaf, then the path, and compares with `D_i`. It needs no pool and no index.
+
+**Fallback spend** (4,635 B): salt, x, y, option root (65) ‖ proof of knowledge of `a` with `R = F(c, a)` and `y = F(x, R)`, bound to the tx digest (4,570). `F(k, v) = AES_k(v) ⊕ v` with public key, as in the gist's `hidden/proof.c`. The proof is the signature. No SHRINCS key or signature is needed on this path.
+
+**Why spends do not link.**
+
+- Each fast spend reveals one anchor root, used for one address only.
+- Unopened options are hidden behind per-leaf blinds, so a root seen in one spend cannot be tested against another address.
+- The fallback reveals `(x, y)` only. `R` stays inside the proof.
+- Same-transaction inputs are already linked. Nothing here changes that.
+
+**Why K choices instead of all N.** The gist's `privacy/` design committed every address to all N trees. That costs 32·log2(2N) B per spend. K = 8 random picks cost 64 B flat and still use most of the pool (next section).
+
+## Pool sizing
+
+Codex simulation, 1,024 trials per cell, N in {256, 1024, 4096} (`docs/research/codex/alloc-answer.md`, `docs/research/codex/simulate.py`). Fraction of spends forced to the fallback, K = 8, N = 1024:
+
+| Pool used | No lookahead, random free pick | All UTXOs known, matching |
+|---:|---:|---:|
+| 50% | 0.04% | 0.00% |
+| 80% | 1.7% | 0.003% |
+| 90% | 4.0% | 0.009% |
+| 100% | 7.7% | 0.03% |
+
+- K = 3 is enough if the wallet plans with a matching over its known UTXOs. K = 6 is the minimum with no lookahead for "under 5% fallbacks at 80% use". K = 8 has margin either way and costs 16 B over K = 4.
+- Closed form with no lookahead: `du/dα = 1 − u^K`.
+- Sharing one anchor across inputs of one transaction almost never works at small K (needs a common pick). Not worth designing for.
+
+Expected witness at 80% pool use, K = 8, no lookahead: `0.983·663 + 0.017·4,635 ≈ 730 B`.
+
+**Top-up.** The signer is present at every spend, so it can hand the viewer new anchors then. Addresses derived before a top-up keep their old picks. So N only has to cover addresses issued between two signer contacts that will be spent. Example sizes: 256 anchors = 4.1 KB, 1,024 = 16.4 KB, 4,096 = 65.6 KB.
+
+## Shrinking the fallback
+
+From `docs/research/codex/zk-answer.md`. Only the first row is measured.
+
+| Option | 1 input | Per extra input | Added assumption | Status |
+|---|---:|---:|---|---|
+| AES, as in gist | 4,570 | 880 | AES one-way in public-key feed-forward mode | measured |
+| AES, affine endpoints (drop last state block) | 4,394 | 704 | same | Codex projection |
+| Rain-3 or AIM3 | 3,252 | 320 | newer ciphers, less analysis | projection |
+| MQ-160, degree 4 | 2,641 | 0 | random MQ, reused hidden input | projection, parameters not validated |
+
+- AES with the endpoint trick is the safe next step: 176 B saved, no new assumption.
+- MQ is the only route near the floor. One hidden `R` then appears in many public quadratic systems. Codex flags that about 65 outputs give enough equations to linearize a 128-bit `R`. That needs its own analysis before use.
+- One proof shared by all inputs of a transaction: AES drops under 2 KB per input at 4 inputs. Needs a cross-input witness rule in consensus.
+
+## What is checked and what is not
+
+| Claim | Status |
+|---|---|
+| Viewer derives addresses without the signer | tested (`tests/test_pool.py`) |
+| Fast spend verifies, 663 B at K = 8 | tested |
+| Tampered witness, wrong message, wrong address rejected | tested |
+| Viewer with all roots and blinds cannot substitute its own anchor | tested |
+| Fee bump reuses the anchor, +16 B | tested |
+| No shared 16-byte field or recomputed root across 24 spends | tested. Not a proof of unlinkability |
+| Pool exhaustion falls back, fallback openings share nothing | tested |
+| Fallback spend verifies with the real proof, 4,635 B | tested |
+| Fallback rejects other message, other address, flipped bytes, proof moved between addresses | tested |
+| Fallback works from a fresh signer with no state after the pool is empty | tested |
+| Fallback proofs are randomized and share only format constants | tested |
+| A wrong witness (R itself, zeros, another wallet's authority) gives no proof | honest prover refuses. The verifier is not tested against a prover that skips its own check. That rests on the library |
+| Formal unforgeability and unlinkability | not done |
+| Lower bound | conditional, see above |
+
+Prototype deviations from SHRINCS:
+
+- `hdshrincs/pool.py` reimplements WOTS+C and the unbalanced tree with the SHRINCS byte layout but simplified tweaks. It is not the reference code.
+- `H_msg` is keyed with `pkseed` but not the tree root, because the root is recomputed and never sent.
+- `F` is the real AES step (`AES128_k(v) XOR v`) once `./build.sh` has run. Without the build the fast path runs with a SHA-256 stand-in, and addresses differ.
+- The proof library is libtalos_voleith at f5cd17b2, AGPL-3.0-only, same pin as the gist.
+
+## Risks
+
+- **Fallback assumptions.** A break of the proof system or of AES in this mode lets anyone spend any address, used or not. That is a wider assumption set than SHRINCS. Hash-only alternative: make the fallback a pooled SLH-DSA key. 5.8 KB, and linkable once the pool is spent.
+- **State.** Used anchors must be recorded durably before signing. After a seed-only restore, use the fallback for all old addresses. A new pool needs fresh randomness that is not in the seed. Same rule as SHRINCS.
+- **16-byte nodes.** Second-preimage only, salted per address. Multi-target accounting across all addresses and all users still has to be written down.
+- **xpub leak.** Whoever holds the xpub sees the whole account. Same as BIP32.
+- **Consensus.** Needs a new output type with two checks: anchor path and the proof. Without the proof path, P2MR plus a SHRINCS opcode is enough (each option is a script leaf).
+- Jonas Nick's points on FAEST complexity and verify time apply to the fallback.
+
+## Sources read
+
+- NAEST post and thread, delvingbitcoin.org/t/3139. Two nested AES in FAEST-128f, 7,210 B estimate. FAEST-EM-128s base is 3,498 B. No measured nested benchmark. Jonas Nick mentions a 3.3 KB SHRINCS+ stateless variant.
+- ZKPoSP / QBIP32, ePrint 2026/1508. Binius64 proofs, 0.28 MB per signature. No unlinkability definition. Not relevant to witness size.
+- SHRINCS draft at commit 9a04e765. n = 16, w = 16, 32 chains, stateful minimum 548 B, stateless 5,777 B.
+
+## Run
+
+```sh
+./build.sh              # optional, needed for the fallback path
+python3 tests/test_pool.py
+```
+
+## Codex usage
+
+Four `codex exec` runs with `gpt-6.3-astra`, high effort. No refusals. Prompts are in `docs/research/codex/*-prompt.md`. Each asks one math question with neutral terms (soundness, distinguishing advantage, proof size, allocation) and no systems context.
+
+## Next steps
+
+1. Done: real proof wired into the fallback, 4,635 B confirmed.
+2. Apply the affine-endpoint change to `hdshrincs/zk/proof.c` and re-measure. Target 4,394 B.
+3. Write the unlinkability game and the reduction for the fast path, with multi-target counts.
+4. Specify top-up: epochs, index ranges, descriptor format.
+5. Add a test with a prover that skips its self-check, to exercise verifier soundness directly.
+6. Decide whether MQ for the fallback is worth the assumption.
+
+## 2026-12-13: Found while writing the formal model
+
+- **Leaf-position leak.** With a "first free" anchor rule, the revealed position `j` is biased toward 0 in a fresh wallet and away from 0 in a used one. That leaks how full the pool is. Fixed: the signer picks uniformly among the free anchors. Test: `test_revealed_position_is_uniform` in `tests/test_pool.py`.
+- **Hidden-input assumption on AES.** The fallback needs `F(x, F(c, a))` to look random with the secret as the plaintext and the varying public value as the key. That is not a standard AES assumption. The standard direction costs about 616 more proof bytes.
+- **Multi-target loss in one-wayness.** The inner key `c` is a public constant shared by all wallets. An adversary holding `u` view keys tests one guess against `u` targets, so the one-wayness term grows to about `u*q/2^128`.
+- **Allocation rule must not read anchor contents.** Referee counterexample: choosing the smallest unused `pkseed` orders the revealed seeds of one wallet, so independent wallets are distinguishable. The rule may read only the set of pick indices, the assigned set and fresh coins (paper, Rule A).
+- **Lower bound refuted a third time.** A hash-prefix scheme (view key stores `lambda/4`-bit prefixes of hashes of secrets) gets `S = N*lambda/2` and breaks the counting claim. See `docs/research/codex/referee-answer.md`, section 5. The paper now presents it as a heuristic in terms of the security level.
+- **Lean hypothesis weakened.** From global injectivity of the hashes to a second-preimage form (`TreeHash.Binds`, `Prims.Binds`): no other input hashes to a digest of the target address.

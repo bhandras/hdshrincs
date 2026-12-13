@@ -1,0 +1,55 @@
+# Lean formalization
+
+Lean 4 proofs of the deterministic core of the HD-SHRINCS security argument. No dependencies. The
+files contain no `sorry`.
+
+## What is proved
+
+| File | Theorem | Statement |
+|---|---|---|
+| `HdShrincs/Merkle.lean` | `path_binding` | If the hashes bind an honest tree (`TreeHash.Binds`), a path that recomputes its root has the honest length and opens the honest leaf at the position its directions name. |
+| `HdShrincs/Scheme.lean` | `fast_binding` | Given `P.Binds d`, an accepted fast witness contains a signature that recomputes to the root of an anchor committed in address `d`, on (destination, message). |
+| `HdShrincs/Scheme.lean` | `fb_binding` | Given `P.Binds d`, an accepted fallback witness proves that address's own statement `(x, y)`, bound to (destination, message). |
+| `HdShrincs/Scheme.lean` | `forgery_reduces` | Given `hb : P.Binds (W i)` and `hD` (no other index has the same destination), a witness accepted for a fresh (index, message) pair yields a fresh anchor signature or a fresh proof (`Break`). |
+| `HdShrincs/Budget.lean` | `budget`, `shared_anchor` | Pigeonhole only. An injection from `Fin m` into `Fin n` forces `m <= n`. `n + 1` addresses over `n` anchors: two share an anchor. |
+| `HdShrincs/Unlink.lean` | `splitBij`, `real_factors`, `ideal_factors`, `selected_free` | See below. |
+| `HdShrincs/Sizes.lean` | `stateful_first`, `fast_k8`, `fast_k8_overhead`, `fee_bump`, `fallback_total`, `fallback_below_shrincs_stateless`, `xpub_1024`, `proof_fit` | Byte counts, checked by `decide`: first stateful signature 548, fast witness 663 at K = 8 (67 over 596), fee bump +16, fallback 4,635 (below 5,825), view key 16,433 at 1,024 anchors, proof size formula `3690 + 880n` fits five measured sizes. |
+
+### `Unlink.lean` is small
+
+- For a fixed, injective assignment of anchors, the real and ideal transcripts are the same function
+  `view tr` of distinct table coordinates (`real_factors`, `ideal_factors`).
+- Selecting distinct coordinates of a table is a product projection up to a bijection (`splitBij`).
+- It assumes the transcript form. It does not model adaptive queries. The induction in the paper's
+  proof of the unlinkability theorem is on paper only.
+
+## Modelling hypothesis
+
+The hashes bind the target address. This is a second-preimage condition, not global injectivity.
+
+- `TreeHash.Binds h t` (`Merkle.lean`): no other input hashes to a leaf or node digest of the honest
+  tree `t`, and no leaf digest equals a node digest. One side of every equation is an honest value.
+- `Prims.Binds P d` (`Scheme.lean`): `TreeHash.Binds` for the option tree of `d`, no other `(x, y)`
+  gives the fallback leaf of `d`, and no other (salt, option root, fallback leaf) gives its
+  destination.
+
+The paper calls the failure of this hypothesis the event `Bad` and bounds its probability. Lean
+proves what follows once it holds.
+
+## What is not formalized
+
+- Any probability or advantage bound, including the bound on `Bad`.
+- The unlinkability hybrids, the adaptive induction, and the position lemma.
+- The heuristic lower bound on view key size.
+- The cryptographic assumptions (PRF, anchor signature, proof system, AES-based assumptions).
+- That the Python and C code implement the model. The primitives are abstract in Lean.
+- The Lean node hash carries a height tag and no node index. The prototype also hashes the index.
+
+## Build
+
+The toolchain is pinned in `lean-toolchain`. With `elan` installed:
+
+```sh
+cd lean
+lake build
+```

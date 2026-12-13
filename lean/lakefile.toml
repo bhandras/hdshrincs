@@ -1,0 +1,5 @@
+name = "HdShrincs"
+defaultTargets = ["HdShrincs"]
+
+[[lean_lib]]
+name = "HdShrincs"

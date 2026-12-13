@@ -1,0 +1,213 @@
+# HD-SHRINCS lab format
+
+**Status: lab-v0, will change.** Derived from `hdshrincs/pool.py`. If this file and the code
+disagree, the code is right and this file is a bug. Research prototype, not for funds.
+
+All integers are big-endian. `||` is concatenation. `[x]` is one byte. `u32(i)` is `i` as 4 bytes,
+`0 <= i < 2^32`.
+
+## 1. Constants and primitives
+
+| Name | Value |
+|---|---|
+| `TAG` | `b"shrincs-hd-pool/lab-v0/"` |
+| `CHAINS` | 32 |
+| `W` | 16 |
+| `TARGET` | 240 (target digit sum) |
+| `FAST` | `0x00` |
+| `FALLBACK` | `0x01` |
+| `INNER` | `b"hd-lab/root/v1!\0"` (16 bytes). Must equal `inner_key` in `hdshrincs/zk/proof.c`. |
+
+Definitions, as coded:
+
+| Name | Definition | Output |
+|---|---|---|
+| `prf(key, label, parts...)` | `HMAC-SHA256(key, TAG \|\| label \|\| "/" \|\| parts)` | 32 B |
+| `h16(label, parts...)` | `SHA-256(TAG \|\| label \|\| "/" \|\| parts)[:16]` | 16 B |
+| `dest(salt, opt_root, fb_leaf)` | `SHA-256(TAG \|\| "dest/" \|\| salt \|\| opt_root \|\| fb_leaf)` | 32 B |
+| `H_msg(pkseed, q, r, ctr, msg)` | `SHA-256(TAG \|\| "Hmsg/" \|\| pkseed \|\| [q] \|\| r \|\| ctr(2) \|\| msg)[:16]`, digits: the 16 high nibbles of the bytes in order, then the 16 low nibbles in order | 32 digits |
+| `F(k, v)` | `AES128_k(v) XOR v`, both 16 B, via `zk.f` | 16 B |
+
+`F` without the proof library (stand-in): `h16("Fzk", k, v)`. Addresses differ between the two.
+Run `./build.sh` to get the real `F`.
+
+Anchor hashes, all `h16` with these labels:
+
+| Use | Call |
+|---|---|
+| Chain step | `h16("F", pkseed, [q, c, s], x)` |
+| WOTS public key | `h16("T", pkseed, [q], chain_tops)` |
+| Anchor tree node | `h16("H", pkseed, [j], left, right)` |
+| Option leaf | `h16("opt", salt, [j], pkseed, anchor_root, blind)` |
+| Option tree node | `h16("node", salt, [depth], u32(n), left, right)` |
+| Fallback leaf | `h16("fb", salt, x, y)` |
+
+## 2. View key
+
+Size: `49 + 16N` bytes.
+
+| Offset | Length | Field |
+|---:|---:|---|
+| 0 | 1 | `K` |
+| 1 | 32 | chain code `C` |
+| 33 | 16 | fallback root `R` |
+| 49 + 16t | 16 | anchor root `T_t`, for `t` in `0..N-1` |
+
+Decode rejects `len < 65` or `(len - 49) % 16 != 0`. `N` is implied by the length.
+
+## 3. Signer secrets
+
+From a 32-byte seed, `n` anchors, `k` choices, depth `d`, account number:
+
+| Value | Derivation |
+|---|---|
+| master `m` | `prf(seed, "account", u32(account), u32(n), [k, d])` |
+| chain code `C` | `prf(m, "chain")` |
+| authority `a` | `prf(m, "authority")[:16]` |
+| fallback root `R` | `F(INNER, a)` |
+| anchor secret `sk_t` | `prf(m, "anchor", u32(t))` |
+| anchor `pkseed_t` | `prf(C, "pkseed", u32(t))[:16]` |
+
+Parameter rules: seed is 32 bytes, `K` is a power of two, `1 <= K <= N`. The verifier accepts at most
+10 levels, so `K <= 1024`.
+
+## 4. Anchor (stateful signature)
+
+An anchor has `d + 1` one-time leaves `q = 0..d`. It is an unbalanced tree: leaf `q` hangs off a spine
+node `j = q`.
+
+- WOTS secret for chain `c` of leaf `q`: `prf(sk, "wots", [q, c])[:16]`.
+- Chain value after `steps` steps from `start`: apply the chain step for `s = start .. start+steps-1`.
+- WOTS public key: tops of all 32 chains after `W - 1 = 15` steps, hashed with `"T"`.
+- Randomizer: `r = prf(sk, "r", [q], msg)[:16]`.
+- Signing grinds `ctr` from 0 to 65535 until the digits of `H_msg` sum to 240. Failure raises an error.
+- Tree: `rest[d]` is the last leaf. For `j = d-1 .. 0`: `rest[j] = H(pkseed, j, leaf_j, rest[j+1])`.
+  The anchor root is `rest[0]`.
+
+Stateful signature layout, `q`-th signature (548 + 16q bytes for `q < d`):
+
+| Offset | Length | Field |
+|---:|---:|---|
+| 0 | 1 | `FAST` indicator |
+| 1 | 16 | randomizer `r` |
+| 17 | 1 | leaf index `q` |
+| 18 | 2 | counter `ctr` |
+| 20 | 512 | 32 chain values, 16 B each |
+| 532 | 16(q+1) | auth nodes: `rest[q+1]` (omitted if `q = d`), then `leaf_{q-1} .. leaf_0` |
+
+Root recomputation (`anchor_root_from_sig`): reject if too short, indicator is not `FAST`, the tail is
+not a multiple of 16, or the auth count is not `q` or `q+1`. Complete the chains from digit `d_c` to
+15, hash to the WOTS public key (reject if the digit sum is not 240). If there are `q+1` auth nodes,
+combine the leaf with `auth[0]` as `H(pkseed, q, node, auth[0])`. Then for `j = q-1 .. 0` take
+`H(pkseed, j, leaf_j, node)` with `leaf_j` from the remaining auth nodes.
+
+## 5. Address derivation
+
+Input: view key, index `i`. No signer needed.
+
+1. `salt = prf(C, "salt", u32(i))[:16]`.
+2. `blind_j = prf(C, "blind", u32(i), [j])[:16]` for `j = 0..K-1`.
+3. Picks. For `ctr = 0, 1, ...`: `a = int(prf(C, "pick", u32(i), u32(ctr))[:8]) mod N`. Append `a` if it is
+   new. Stop at `min(K, N)` picks. The order of picks is the leaf position `j`.
+4. `pkseed(a) = prf(C, "pkseed", u32(a))[:16]`.
+5. `leaf_j = h16("opt", salt, [j], pkseed(a_j), T_{a_j}, blind_j)`.
+6. `x = prf(C, "x", u32(i))[:16]`. `y = F(x, R)`. `fb_leaf = h16("fb", salt, x, y)`.
+7. `opt_root` = fold of the `K` leaves. Level 0 is the leaves. At depth `dp`, parent `n` is
+   `h16("node", salt, [dp], u32(n), level[2n], level[2n+1])`. Repeat until one value remains. For
+   `K = 1` the root is the leaf.
+8. `D_i = dest(salt, opt_root, fb_leaf)`. This is the 32-byte destination.
+
+## 6. Fast witness
+
+`levels = log2(K)`. Total length: `3 + 48 + (548 + 16q) + 16(levels + 1)`.
+
+Layout for `K = 8`, first signature (`q = 0`):
+
+| Offset | Length | Field |
+|---:|---:|---|
+| 0 | 1 | `FAST` |
+| 1 | 1 | position `j` |
+| 2 | 1 | `levels` (3) |
+| 3 | 16 | `salt` |
+| 19 | 16 | anchor `pkseed` |
+| 35 | 16 | `blind_j` |
+| 51 | 548 | stateful signature (section 4), on `D_i \|\| msg` |
+| 599 | 48 | Merkle siblings, bottom level first (`levels` x 16 B) |
+| 647 | 16 | `fb_leaf` |
+| **Total** | **663** | |
+
+Each fee bump on the same address adds one auth node, so +16 bytes.
+
+## 7. Fallback witness
+
+| Offset | Length | Field |
+|---:|---:|---|
+| 0 | 1 | `FALLBACK` |
+| 1 | 16 | `salt` |
+| 17 | 16 | `x` |
+| 33 | 16 | `y` |
+| 49 | 16 | `opt_root` |
+| 65 | 4,570 | proof |
+| **Total** | **4,635** | |
+
+The proof is for the relation: public `(x, y)`, secret 16-byte `a`, with `R = F(INNER, a)` and
+`y = F(x, R)`. Measured size is `3690 + 880n` bytes for `n` outputs sharing one authority. Here
+`n = 1`.
+
+Proof context (Fiat-Shamir): `TAG || "fallback/" || D || msg`. The engine hashes
+`SHA-256(D_ENGINE || x || y || context)` as the label, where
+`D_ENGINE = b"shrincs-hd-pool/lab-v0/vole-f5cd17b-em128s-v3/"`. Proof buffer limit is 65,536 bytes.
+
+## 8. Verification
+
+### 8.1 Fast path: `verify(dest, msg, wit)`
+
+No view key, no pool, no index.
+
+1. Reject if `len(dest) != 32`, `len(wit) < 50`, or `wit[0] != FAST`.
+2. `j = wit[1]`, `levels = wit[2]`. Reject if `levels > 10`, `j >> levels != 0`, or
+   `len(wit) < 51 + 16(levels + 1)`.
+3. Read `salt`, `pkseed`, `blind` at offsets 3, 19, 35. Let `tail = 16(levels + 1)`. The signature is
+   `wit[51 : -tail]`. The path is `wit[-tail:]`.
+4. Recompute `root = anchor_root_from_sig(sig, pkseed, dest || msg)`. Reject on failure. The root is
+   never read from the witness.
+5. `node = h16("opt", salt, [j], pkseed, root, blind)`.
+6. For `depth = 0 .. levels-1`: `sib = path[16*depth : 16*depth+16]`. If bit `depth` of `j` is 0,
+   the pair is `(node, sib)`, else `(sib, node)`. `node = h16("node", salt, [depth], u32(j >> (depth+1)), pair)`.
+7. Accept iff `dest(salt, node, path[-16:]) == dest` (constant-time compare).
+
+### 8.2 Fallback: `verify_fallback(dest, msg, wit)`
+
+1. Reject if the proof library is not built.
+2. Reject if `len(wit) < 65` or `wit[0] != FALLBACK`.
+3. Read `salt, x, y, opt_root` at offsets 1, 17, 33, 49. Reject unless
+   `dest(salt, opt_root, h16("fb", salt, x, y)) == dest`.
+4. Verify `wit[65:]` as a proof for `(x, y)` with context `TAG || "fallback/" || dest || msg`.
+   Reject if the proof length is 0 or above 65,536.
+5. Accept iff the proof verifies.
+
+## 9. Signer state rules
+
+| Rule | Reason |
+|---|---|
+| One anchor serves one address. | A root revealed twice links the two spends. Any `N+1` fast spends share an anchor. |
+| Rule A: a new address takes its anchor as a function of the set of its pick indices, the set of assigned anchors and fresh coins. The prototype picks uniformly among the unassigned picks. | Never by leaf position: a "first free" rule makes `j = 0` likely in a fresh wallet and unlikely in a used one, which leaks pool occupancy. Never by anchor contents: a rule such as "smallest unused pkseed" orders the revealed seeds. Test: `test_revealed_position_is_uniform`. |
+| A caller may pass `anchor=` to follow its own plan. | The plan must obey Rule A. |
+| A fee bump reuses the address's anchor and signs with its next leaf. | The anchor is already linked to the address. Each bump adds 16 bytes. |
+| An anchor with `d + 1` leaves allows `d + 1` signatures. | The next one raises an error. |
+| An address with no free pick must use the fallback. | `spend` raises `LookupError`. |
+| After a restore from seed alone (`Signer(..., restored=True)`), the fast path is disabled. | Used leaves are not in the seed. Reusing a leaf is unsafe. Only `spend_fallback` works. |
+| A new pool after restore needs randomness that is not in the seed. | Generating a new pool is not implemented. |
+| State is in memory only. | A real signer must write state durably before signing. |
+
+## 10. Deviations from the SHRINCS draft
+
+- `H_msg` is keyed by `pkseed` but not by the root. The verifier recomputes the root and never
+  receives it, so it cannot be an input.
+- Tweak encodings are simplified: the chain step, WOTS public key and tree node use the `h16` calls
+  in section 1, not the draft's address encoding.
+- The byte layout of the stateful signature follows SHRINCS (`n = 16`, `w = 16`, 32 chains, target
+  sum 240, unbalanced tree), so sizes are comparable. The code is not the reference implementation.
+- There is no SHRINCS stateless part in the anchor. The stateless path is replaced by the proof-based
+  fallback.
+- Anchors are independent small trees, one per pool entry, not one SHRINCS key.
