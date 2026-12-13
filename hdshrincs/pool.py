@@ -365,6 +365,9 @@ class Signer:
         """
         free = self.free(i)
         if anchor is None:
+            if self.restored:
+                raise LookupError("restored from seed, the signing state is lost: "
+                                  "use the fallback path")
             if not free:
                 raise LookupError("no free anchor, use the fallback path")
             anchor = free[secrets.randbelow(len(free))]

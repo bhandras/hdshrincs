@@ -237,7 +237,9 @@ fallback inputs of one wallet.
 | An anchor with `d + 1` leaves allows `d + 1` signatures. | The next one raises an error. |
 | An address with no free pick must use the fallback. | `spend` raises `LookupError`. |
 | After a restore from seed alone (`Signer(..., restored=True)`), the fast path is disabled. | Used leaves are not in the seed. Reusing a leaf is unsafe. Only `spend_fallback` and `spend_fallback_batch` work. |
-| A new pool after restore needs randomness that is not in the seed. | Generating a new pool is not implemented. |
+| A new pool after restore needs randomness that is not in the seed. | Generating a new pool is not implemented. A new account number from the same seed is safe only if it never signed on any device. |
+| A signer made from an old copy of the state is a restored signer. | Leaves used after the copy was taken are unknown to it. |
+| One signing device per seed. | Two devices do not share state. |
 | State is in memory only. | A real signer must write state durably before signing. |
 
 ## 10. Deviations from the SHRINCS draft
@@ -585,6 +587,28 @@ checksum `sum(15 - d)` as 3 nibbles.
 - The stateful part is the anchor of this repo, not one SHRINCS stateful tree per key.
 - Sizes and the parameter set are the draft's: indicator, 16-byte randomizer, FORS, five XMSS
   signatures, 5,777 bytes.
+
+## Seed from BIP39 words
+
+`hdshrincs/bip39.py`. Hashes only.
+
+| Step | Definition |
+|---|---|
+| Sentence | the words, NFKD-normalized, joined by single spaces |
+| Salt | `"mnemonic" + passphrase`, NFKD-normalized |
+| BIP39 seed (64 bytes) | `PBKDF2-HMAC-SHA512(password = sentence, salt, 2048 rounds, 64 bytes)`. This is BIP39 unchanged. |
+| Wallet seed (32 bytes) | `HMAC-SHA512(key = "HD-SHRINCS seed", msg = BIP39 seed)[0:32]` |
+
+- The wallet seed is the `seed` argument of `pool.Signer` and `hashonly.Signer`.
+- BIP32 computes `HMAC-SHA512(key = "Bitcoin seed", msg = BIP39 seed)` at the same place. The keys
+  differ, so the two outputs are unrelated.
+- The checksum in the last word is not checked. That needs the word list, which is not shipped.
+- Test vector: the words `abandon` x 11 + `about`, no passphrase, give the wallet seed
+  `307e29c939c7a7a2919acdeceeedb4f7645fdd9f47a8fb99ddf146458299fd49`.
+- The account key binds `account`, `N`, `K`, `depth` and the anchor parameter set (section 3). A
+  restore with a different value gives a different wallet. `M` is not bound: a different `M`
+  moves only the addresses whose stateless key index changes.
+- A restore passes `restored=True`. `spend` then raises `LookupError`. Section 9 has the rules.
 
 ## Changes from lab-v0
 

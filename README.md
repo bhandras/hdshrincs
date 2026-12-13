@@ -114,6 +114,12 @@ parameter set that is not in the SHRINCS draft.
   standard (see Status).
 - No elliptic curves, no lattices.
 
+**Do my BIP39 words work?**
+
+Yes, for the keys. The words give the wallet seed through hashes only, and one set of words can
+back a BIP32 wallet and this one. They do not hold the signing state. A wallet restored from words
+spends on the fallback path only. See "Restore from seed".
+
 **Can I use it?**
 
 No. It is a research prototype. It is not peer reviewed, the opcodes do not exist, and the anchor
@@ -223,10 +229,65 @@ A shared proof links its inputs to each other. Spending them in one transaction 
 
 ### 6. Restore from seed
 
-- The view key and all addresses are re-derived from the seed.
-- Used leaves are not in the seed, so the restored signer must not use the fast path. It uses the
-  fallback for every existing address.
-- A new pool needs randomness that is not in the seed. This is the SHRINCS rule for lost state.
+Short version: the words bring back every key and every address. They do not bring back the
+signing state, so a restored wallet spends on the fallback path only.
+
+**BIP39 words work.** Code: `hdshrincs/bip39.py`. Example: `examples/07_bip39_restore.py`.
+
+```
+words  --BIP39: PBKDF2-HMAC-SHA512, 2048 rounds-->         64-byte BIP39 seed
+       --HMAC-SHA512 with key "HD-SHRINCS seed", 32 bytes-->  wallet seed
+```
+
+- Only hashes are involved, so any existing BIP39 backup can be used.
+- The same words can also back a BIP32 wallet. BIP32 keys its first hash with "Bitcoin seed",
+  this scheme with "HD-SHRINCS seed". Neither wallet can be computed from the other.
+- A broken elliptic-curve key gives the attacker a BIP32 private key and chain code. It does not
+  give the words or the BIP39 seed, so this wallet stays safe.
+- 12 words hold 128 bits. That is about 2^64 quantum search steps, each one a full PBKDF2 run, the
+  same level as the 16-byte hashes of SHRINCS. 24 words give margin.
+- The prototype does not check the checksum word. A real wallet must.
+
+**What a restore needs.**
+
+| Item | In the words? | If it is wrong |
+|---|---|---|
+| Words | yes | a different, empty wallet. No error |
+| Passphrase, if one was used | no | a different, empty wallet. No error |
+| `N`, `K`, anchor depth, account number, anchor parameter set | no | a different, empty wallet. No error |
+| `M` (hash-only mode) | no | some addresses match, the others are missing |
+| Which one-time keys are used, which anchor serves which address | no | cannot be recovered |
+
+The parameters are not secret. Write them down with the words. A deployed standard would fix them,
+as BIP44 fixes its path.
+
+**Steps.**
+
+1. Words to wallet seed (`bip39.seed_from_words`).
+2. Build the signer with the original parameters and `restored=True`. That turns the fast path off.
+3. Re-derive the view key. It is identical to the old one.
+4. Scan addresses 0, 1, 2, ... for funds, with a gap limit as for BIP32. The prototype has no
+   scanner.
+5. Spend what is found on the fallback path. Hash-only mode: 5,884 bytes per input. Proof
+   fallback: 4,395 bytes, or one shared proof for several inputs (`examples/03`).
+6. To get cheap spends back, move the funds to a wallet made from new words.
+
+The old addresses keep working after a restore. Coins sent to them spend on the fallback.
+
+**What to avoid.**
+
+| Do not | Why |
+|---|---|
+| Fast-spend from a restored wallet | The wallet does not know which one-time keys are used. A one-time key that signs two messages lets others forge with it. `restored=True` blocks this. Example 07, step 8, shows the reuse without the flag. |
+| Restore an old device image, file backup or VM snapshot and go on fast-spending | Old state is lost state, and nothing warns you. If the copy is older than the last signature, restore from the words with `restored=True`. |
+| Sign on two devices made from the same words | They do not share state. One device signs. The others hold the view key only. |
+| Start a new pool from the same words | A new pool needs randomness that is not in the seed. This is the SHRINCS rule for lost state. A new account number is safe only if it never signed on any device, which a restore cannot check. New words are certain. |
+| Take the wallet seed from a BIP32 key (an xprv or a child key) | Then a broken elliptic-curve key leads to it. Take it from the BIP39 seed as above. |
+| Guess the parameters | A wrong value gives a different wallet with no error. |
+
+One privacy cost in hash-only mode: fallback spends that share one of the `M` stateless keys link
+to each other. A sweep after a restore shows those groups. Inputs of one transaction are linked
+anyway.
 
 ## Quick start
 
@@ -235,7 +296,9 @@ python3 tests/test_pool.py     # fast path, no dependencies
 python3 tests/test_bitcoin.py  # Bitcoin helpers
 python3 tests/test_p2mr.py     # P2MR encoding
 python3 tests/test_hashonly.py # hash-only mode, no dependencies
+python3 tests/test_bip39.py    # BIP39 words to wallet seed, restore
 python3 examples/06_hash_only.py
+python3 examples/07_bip39_restore.py
 ./build.sh                     # builds libtalos_voleith at a pinned commit; needs git, cmake, a C compiler
 python3 tests/test_pool.py     # now also runs the fallback path
 
@@ -256,6 +319,7 @@ for `F`, so addresses differ from a built run.
 | `examples/04_chain_observer.py` | What a chain observer can and cannot link. |
 | `examples/05_p2mr.py` | The same addresses as P2MR (BIP 360) script trees with hypothetical opcodes. Witness stack items, fee bump, fallback, size table. |
 | `examples/06_hash_only.py` | Hash-only mode. Fast spend, then stateless spends from a seed-only restore, which spends link, and a size table. Needs no `./build.sh`. |
+| `examples/07_bip39_restore.py` | BIP39 words to a wallet, a restore from the words alone, what the restored wallet can and must not do. Needs no `./build.sh`. |
 
 Bitcoin helpers live in `hdshrincs/bitcoin.py`, tested by `tests/test_bitcoin.py`.
 
@@ -267,12 +331,13 @@ Bitcoin helpers live in `hdshrincs/bitcoin.py`, tested by `tests/test_bitcoin.py
 | `hdshrincs/bitcoin.py` | Bitcoin transaction helpers for the examples (hypothetical witness v2 output). |
 | `hdshrincs/p2mr.py` | P2MR (BIP 360) encoding of an address, with hypothetical opcodes. |
 | `hdshrincs/hashonly.py` | Hash-only mode: view key with `M` stateless roots, stateless fallback leaf, signer. |
+| `hdshrincs/bip39.py` | BIP39 words to the 32-byte wallet seed. |
 | `hdshrincs/stateless.py` | Stand-in for the SHRINCS stateless signature (draft parameters and sizes). |
 | `hdshrincs/zk/engine.py` | ctypes wrapper for the fallback proof. |
 | `hdshrincs/zk/proof.c` | The AES relation circuit on libtalos_voleith. |
 | `build.sh` | Fetches and builds libtalos_voleith, then `proof.c`, into `.deps/`. |
-| `tests/test_pool.py`, `tests/test_bitcoin.py`, `tests/test_p2mr.py`, `tests/test_hashonly.py` | Tests and size accounting. |
-| `examples/` | Six runnable examples. |
+| `tests/test_pool.py`, `tests/test_bitcoin.py`, `tests/test_p2mr.py`, `tests/test_hashonly.py`, `tests/test_bip39.py` | Tests and size accounting. |
+| `examples/` | Seven runnable examples. |
 | `lean/` | Lean 4 formalization. See `lean/README.md`. |
 | `paper/hdshrincs.pdf`, `paper/hdshrincs.tex` | The paper: scheme, model, theorems, evaluation, limits. |
 | `docs/SPEC.md` | Byte-level specification of the lab format. |
@@ -579,7 +644,10 @@ signature schemes and the PRF are assumed secure against it.
 - That gives two links. A neighbouring option leaf under an anchor another address exposed: the two
   addresses belong to one wallet. The fallback leaf under a stateless key a fallback spend exposed:
   a fast spend joins that key's group.
-- A 32-byte blind moves both to about 2^128. It costs 16 bytes per spend. Not done.
+- A 32-byte blind moves both to about 2^128. It costs 16 bytes per spend.
+- Decision: the blind stays 16 bytes. The blind length shows in every spend, so a second length
+  would split wallets into two visible classes. How to add 32 bytes later is written up in
+  [issue 1](https://github.com/bhandras/hdshrincs/issues/1).
 - The proof bound is `4 q sqrt(n) / 2^64`. It is looser than the attack for small `q`.
 
 ### Measured numbers
@@ -634,8 +702,6 @@ From the paper:
 4. Specify top-up: epochs, index ranges, descriptor format.
 5. Human cryptographic review.
 6. Replace the stateless stand-in with the SHRINCS reference code.
-7. Decide on a 32-byte blind (16 more bytes per spend). It lifts quantum unlinkability from about
-   2^64 to about 2^128 hash evaluations. See "Against a quantum attacker".
 
 ## References
 

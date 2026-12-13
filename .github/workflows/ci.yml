@@ -18,6 +18,7 @@ jobs:
       - run: python3 tests/test_bitcoin.py
       - run: python3 tests/test_p2mr.py
       - run: python3 tests/test_hashonly.py
+      - run: python3 tests/test_bip39.py
 
   lean:
     runs-on: ubuntu-latest

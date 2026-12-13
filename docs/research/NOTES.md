@@ -610,3 +610,27 @@ New from this work:
 
 Not done: the repairs were not refereed again. The native format has no quantum theorem. The
 signature schemes' own quantum security is assumed, not analysed.
+
+## 2026-12-13: blind stays 16 bytes; BIP39 seed step
+
+Decisions by the repo owner:
+
+- The blind stays 16 bytes. Reason: the blind length is visible in every spend, so offering two
+  lengths splits wallets into two visible classes. The extension to 32 bytes is written up in
+  issue 1 (github.com/bhandras/hdshrincs/issues/1), not built.
+- BIP39 words are supported as the backup format.
+
+Added:
+
+- `hdshrincs/bip39.py`: words to BIP39 seed (unchanged BIP39), then
+  `HMAC-SHA512("HD-SHRINCS seed", seed)[:32]`. Checked against three published BIP39 vectors.
+- `examples/07_bip39_restore.py`, `tests/test_bip39.py`.
+- README "Restore from seed": what a restore needs, steps, what to avoid.
+- `pool.Signer._take` now says "restored from seed" when a restored signer is asked for a fast
+  spend. Behaviour unchanged.
+
+Found while writing the restore rules: `M` is not bound into the account key. A restore with the
+wrong `M` finds the addresses whose stateless key index happens to match and misses the others.
+Not changed, since binding it would move every hash-only address. Documented in README and SPEC.
+
+Not done: checksum check (needs the word list), address scanner, new pool after a restore.

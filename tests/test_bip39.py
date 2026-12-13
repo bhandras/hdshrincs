@@ -1,0 +1,98 @@
+"""Tests for hdshrincs/bip39.py. The words are public BIP39 test vectors, never for funds.
+Nothing here needs the proof library."""
+import hmac
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from hdshrincs import bip39
+from hdshrincs import hashonly as ho
+
+WORDS = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+PARAMS = dict(n=16, k=8, depth=1, m=4)
+MSG = b"m" * 32
+
+
+class Bip39(unittest.TestCase):
+    def test_bip39_vectors(self):
+        self.assertEqual(
+            bip39.bip39_seed(WORDS, "TREZOR").hex(),
+            "c55257c360c07c72029aebc1b53c05ed0362ada38ead3e3e9efa3708e5349553"
+            "1f09a6987599d18264c1e1c92f2cf141630c7a3c4ab7c81b2f001698e7463b04")
+        self.assertEqual(
+            bip39.bip39_seed(WORDS).hex(),
+            "5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc1"
+            "9a5ac40b389cd370d086206dec8aa6c43daea6690f20ad3d8d48b2d2ce9e38e4")
+        self.assertEqual(
+            bip39.bip39_seed("legal winner thank year wave sausage worth useful "
+                             "legal winner thank yellow", "TREZOR").hex(),
+            "2e8905819b8723fe2c1d161860e5ee1830318dbf49a83bd451cfb8440c28bd6f"
+            "a457fe1296106559a3c80937a1c1069be3a3a5bd381ee6260e8d9739fce1f607")
+
+    def test_whitespace_and_nfkd(self):
+        spaced = "  " + WORDS.replace(" ", " \n  ") + "\n"
+        self.assertEqual(bip39.bip39_seed(spaced), bip39.bip39_seed(WORDS))
+        # U+00E9 against "e" followed by the combining accent U+0301.
+        self.assertEqual(bip39.bip39_seed(WORDS, "\u00e9"),
+                         bip39.bip39_seed(WORDS, "e\u0301"))
+        self.assertNotEqual(bip39.bip39_seed(WORDS, "\u00e9"),
+                            bip39.bip39_seed(WORDS, "e"))
+
+    def test_wallet_seed_is_separate_from_bip32(self):
+        s = bip39.bip39_seed(WORDS)
+        w = bip39.wallet_seed(s)
+        master = hmac.digest(b"Bitcoin seed", s, "sha512")
+        self.assertEqual(len(w), 32)
+        self.assertNotEqual(w, master[:32])
+        self.assertNotEqual(w, master[32:])
+        with self.assertRaises(ValueError):
+            bip39.wallet_seed(bytes(32))
+        with self.assertRaises(ValueError):
+            bip39.bip39_seed("")
+
+    def test_wallet_seed_pinned(self):
+        self.assertEqual(bip39.seed_from_words(WORDS).hex(),
+                         "307e29c939c7a7a2919acdeceeedb4f7645fdd9f47a8fb99ddf146458299fd49")
+
+    def test_restore_gives_same_view_and_refuses_fast_path(self):
+        seed = bip39.seed_from_words(WORDS)
+        cold = ho.Signer(seed, **PARAMS)
+        lost = ho.Signer(bip39.seed_from_words(WORDS), restored=True, **PARAMS)
+        self.assertEqual(lost.view.encode(), cold.view.encode())
+        with self.assertRaisesRegex(LookupError, "restored from seed"):
+            lost.spend(0, MSG)
+        st = lost.spend_stateless(0, MSG)
+        self.assertTrue(ho.verify(cold.view.script_pubkey(0), MSG, st))
+
+    def test_passphrase_params_account_change_wallet(self):
+        def vk(passphrase="", **kw):
+            return ho.Signer(bip39.seed_from_words(WORDS, passphrase),
+                             **{**PARAMS, **kw}).view.encode()
+        base = vk()
+        self.assertNotEqual(vk(passphrase="x"), base)
+        self.assertNotEqual(vk(n=32), base)
+        self.assertNotEqual(vk(account=1), base)
+
+    def test_wrong_m_changes_some_addresses_only(self):
+        seed = bip39.seed_from_words(WORDS)
+        a = ho.Signer(seed, **PARAMS).view
+        b = ho.Signer(seed, **{**PARAMS, "m": 2}).view
+        same = [a.script_pubkey(i) == b.script_pubkey(i) for i in range(40)]
+        self.assertTrue(any(same))
+        self.assertFalse(all(same))
+
+    def test_restore_without_the_flag_reuses_a_one_time_leaf(self):
+        """Why the flag exists: a signer rebuilt without it starts every
+        anchor at leaf 0 again."""
+        seed = bip39.seed_from_words(WORDS)
+        cold = ho.Signer(seed, **PARAMS)
+        cold.spend(0, MSG)
+        a = cold.pool._assigned[0]
+        self.assertEqual(cold.pool._anchors[a].next, 1)
+        naive = ho.Signer(seed, **PARAMS)
+        self.assertEqual(naive.pool._anchors[a].next, 0)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
