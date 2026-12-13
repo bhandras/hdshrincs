@@ -232,3 +232,60 @@ Considered and not done:
 - Per input: P2MR fast 897 WU (224.25 vB) against 831 WU (207.75 vB) native. P2MR fallback 4,583 WU (1,145.75 vB) against 4,563 WU (1,140.75 vB).
 - The BIP 341 leaf hash vector passes.
 - BIP 342 caps stack elements at 520 bytes. The signature and the proof exceed it.
+
+## 2026-12-13: Where more bytes could come from
+
+Five size questions went to a second model (`docs/research/codex/size-prompt.md`, answer in
+`size-answer.md`). Its citations are not checked. The numbers marked "recomputed" were recomputed
+here by counting digit vectors and binomials. Nothing in this entry is implemented.
+
+**Fast spend (663 bytes native).**
+
+| Change | Spend | Verification chain calls | Signer grinding trials | Status |
+|---|---:|---:|---:|---|
+| Today: w = 16, 32 chains, S = 240 | 663 | 240 | 66 | built |
+| w = 256, 16 chains, S = 2,040 | 407 | 2,040 | 748 | recomputed |
+| w = 1,024, 13 chains, S = 6,265 | 359 | 7,034 | 2,606 | recomputed |
+| Drop the salt, 16-byte tag in the address | 16 less | same | same | native format only |
+
+- The chain parameter is the only large lever. It trades signature bytes for verifier hashing, about
+  8.5x at w = 256. It needs a signature opcode that accepts that parameter set.
+- P2MR has no salt already, so the last row does not apply there.
+- Smaller than 13 chains is possible on paper (12 chains with forced zero bits, 208 bytes) at
+  several hundred thousand grinding trials per signature. Not practical for a hardware signer.
+
+**Native format, collision resistance.** Inner nodes are 16 bytes. Someone who creates an address
+can find two openings of one slot in about 2^64 work. The theorems assume an honest wallet, so they
+are unaffected, but a multi-party script built on the native format would not be safe. The P2MR
+encoding uses 32-byte nodes and does not have this limit.
+
+**Proof fallback (4,346 bytes).**
+
+- Keep AES. Rain was designed for one pair per key. AIM2's analysis excludes repeated evaluations
+  under one secret. We need many pairs under one secret, so the smaller ciphers have no supporting
+  analysis for this use.
+- Lower opening cap: T = 100 saves 48 bytes at about 3x challenge grinding, T = 96 saves 112 bytes at
+  about 20x. Model estimates from sampling, not rerun here.
+- A degree-14 AES circuit would cost 528 bytes per extra statement plus 385 once. It pays off from
+  three statements. It needs a new proof instantiation.
+
+**Hash-only fallback with a few-time key.** Sizes for a stateless signature that stays at 128 bits
+for at most r signatures, 16-byte hashes (bounds recomputed, path-length and grinding figures not):
+
+| r | Scheme | Bytes | Bits at r / 2r / 4r |
+|---:|---|---:|---|
+| 1 | FORS+C (6 trees of height 18, 20 forced bits) | 1,840 | 128 / 122 / 116 |
+| 8 | PORS+FP (t = 3,962,086, k = 8, m = 117) | 2,016 | 128 / 119 / 111 |
+| 64 | PORS+FP (t = 4,532,059, k = 10, m = 149) | 2,560 | 128 / 117 / 107 |
+
+- About half the size of the proof and hash-only. Security falls slowly when r is exceeded, which is
+  what a signer without state needs.
+- Costs: key generation hashes millions of leaves per key, signing grinds up to about a million
+  trials, the view key carries one more root per key, and two spends under the same few-time key
+  link to each other. It also needs its own opcode.
+
+**No new opcode at all.** Put a real stateless root in the stateless-root slot of each option leaf,
+so each anchor is a complete SHRINCS key, and hide the leaf with a separate nonce. A signer without
+state then uses the SHRINCS stateless signature (5,777 bytes) through the same opcode. A fallback
+spend links to whichever address used that anchor on the fast path, not to the whole account. The
+view key doubles. Not built, not analysed.
