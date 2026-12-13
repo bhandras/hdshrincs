@@ -612,8 +612,10 @@ is the root of a script tree with no internal key. The prototype has this encodi
 \paragraph{Leaves.} An option leaf is the script
 $\langle b_{i,j}\rangle\ \texttt{OP\_DROP}\ \langle \mathit{pkseed}_a \,\|\, 0^{16} \,\|\, T_a\rangle\ \texttt{OP\_CHECKSHRINCS}$,
 68 bytes. The 48-byte push has the layout of a SHRINCS public key. The anchor root sits in the
-stateful-root slot. The stateless-root slot is the constant $0^{16}$, which is how the SHRINCS draft
-disables a component. The blind is pushed and dropped: it is in the leaf hash and used for nothing
+stateful-root slot. The stateless-root slot is the constant $0^{16}$. The SHRINCS draft describes
+disabling only the stateful part this way; a zero stateless root is our extension. The draft's
+verifier accepts it, but the draft's key generation never outputs it, and its security rests on
+Assumption~\ref{as:slot}. The blind is pushed and dropped: it is in the leaf hash and used for nothing
 else. Remark~\ref{rem:slot} gives the reason it is not in a root slot. The opcode is then a plain
 SHRINCS signature check with no knowledge of this scheme. The fallback leaf is
 $\langle x_i \| y_i\rangle\ \texttt{OP\_CHECKHDPROOF}$, 34 bytes, with
@@ -690,7 +692,8 @@ stateless-root slot and a stateful-root slot. The leaf scripts are
 \]
 and $D_i=\mathsf{B}(\rho_i,\mathsf{L}(f_i))$ with $\rho_i$ the root of the balanced
 $\mathsf{B}$-tree over $\mathsf{L}(o_{i,0}),\dots,\mathsf{L}(o_{i,K-1})$. The unused slot of a key
-is the constant $0^{16}$, which is how the SHRINCS draft disables a component. The blind is hashed
+is the constant $0^{16}$. The draft describes this for the stateful slot of $f_i$; for the stateless
+slot of $o_{i,j}$ it is our extension. The blind is hashed
 into the leaf and has no other role.
 A fast spend of $(i,m)$ chooses an anchor $a_{i,j}$ by Rule A and outputs
 $(\sigma,o_{i,j},\mathit{path})$ with $\sigma$ an anchor signature on

@@ -22,8 +22,12 @@ depth 1 + log2(K), the fallback leaf at depth 1.
 Option leaf:   <blind> OP_DROP <pk_seed || zeros(16) || anchor_root> OP_CHECKSHRINCS
   68 bytes. The 48-byte push has the layout of a SHRINCS key pk_seed ||
   sl_root || sf_root. The anchor root is in the stateful-root slot. The
-  stateless-root slot is the constant zeros(16), which is how the SHRINCS
-  draft disables a component. The blind is a per-address nonce that hides the
+  stateless-root slot is the constant zeros(16). The SHRINCS draft describes
+  disabling only the stateful part this way (sf_root = zeros(16)). A zero
+  stateless root is an HD-SHRINCS extension: the draft's verifier accepts it,
+  but the draft's text does not cover it, and the key is not shrincs_keygen
+  output. Each component has its own key generation here. The blind is a
+  per-address nonce that hides the
   leaf. It is pushed and dropped, so it is in the leaf hash and nowhere else.
   The blind must not sit in a root slot: the opcode accepts any signature
   whose recomputed root equals the slot, and many leaves share a seed, so a

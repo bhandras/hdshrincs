@@ -151,6 +151,8 @@ a SHRINCS verification opcode and a way to handle signatures larger than the
 
 No extra fork is needed for hash-only derivation once Bitcoin supports SHRINCS
 spends on P2MR. The wallet chooses the candidate keys and nodes verify a script path.
+The option leaves hold SHRINCS keys with a zero stateless root, which the draft's verifier
+accepts but its text does not describe ([details](docs/DESIGN.md#the-leaf)).
 The optional zero-knowledge fallback would need an extra opcode to check the proof.
 
 ### Why does the paper say 663 bytes?

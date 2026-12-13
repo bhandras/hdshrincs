@@ -254,6 +254,8 @@ fallback inputs of one wallet.
 - There is no SHRINCS stateless part in the anchor. The stateless path is replaced by the proof-based
   fallback.
 - Anchors are independent small trees, one per pool entry, not one SHRINCS key.
+- In the P2MR encoding an option-leaf key has `sl_root = zeros(16)`. The draft describes disabling
+  only the stateful part. Keys are not `shrincs_keygen` output.
 
 ## Anchor parameter sets
 
@@ -352,7 +354,12 @@ One per pick `j`, with `a = picks[j]`:
 | 67 | 1 | `0xBB` `OP_CHECKSHRINCS` |
 
 The 48-byte push has the layout of a SHRINCS key `pk_seed || sl_root || sf_root`. The unused slot
-is the public constant `zeros(16)`, which is how the SHRINCS draft disables a component. The blind
+is the public constant `zeros(16)`. The SHRINCS draft describes disabling only the stateful part
+this way (`sf_root = zeros(16)`). A zero stateless root is an HD-SHRINCS extension: the draft's
+`shrincs_verify` accepts the key, but the draft's text does not cover it, and the draft requires a
+signing key to be `shrincs_keygen` output, which always has both roots. Option-leaf and
+fallback-leaf keys are made by per-component key generation instead (section 3, "Hash-only mode on
+P2MR"). Its security rests on the "Disabled slots" assumption of the paper. The blind
 is a per-address nonce. It is pushed and dropped: it is in the leaf hash and used for nothing else.
 It is not in a root slot, so a view-key holder has one target per seed, not one per leaf.
 
@@ -493,7 +500,8 @@ from the `M` stateless roots.
 The 48-byte push has the layout of a SHRINCS key `pk_seed || sl_root || sf_root`. The stateful part
 is disabled with the constant `zeros(16)`, as the SHRINCS draft suggests. The blind is pushed and
 dropped. An option leaf is the mirror image: its stateless-root slot (offset 35) is `zeros(16)` and
-its anchor root is in the stateful slot (offset 51).
+its anchor root is in the stateful slot (offset 51). That zero stateless slot is the HD-SHRINCS
+extension described in "P2MR encoding": the draft describes only the zero stateful slot used here.
 
 Tree: `root = branch(options_root, leaf_hash(fallback_script))`, as before. The fallback leaf is at
 depth 1.
