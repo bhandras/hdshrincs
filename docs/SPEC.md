@@ -262,7 +262,13 @@ fallback inputs of one wallet.
 The anchor one-time signature (WOTS+C) has two parameter sets. `Signer(..., wots=pool.W256)` selects
 the second. The default is `W16`. Source: `Wots`, `W16`, `W256`, `WOTS` in `hdshrincs/pool.py`.
 
-W256 is not in the SHRINCS draft. A signature opcode would have to accept this parameter set.
+W256 is a different signature scheme, not a SHRINCS parameter set. The SHRINCS draft fixes
+`WOTS_C_CHAIN_BITS = 4` and reads the first signature byte as a leaf height, not as a parameter
+selector, so no SHRINCS verifier accepts a W256 signature. Choosing W256 in a wallet cannot make it
+valid under the draft. On-chain use needs rules of its own: a separately specified and activated
+CHECKSIGMUX scheme flag, or an amendment to the draft before it is deployed. Either must specify
+the encoding, the domain separation and the verification cost, and review the security of the
+parameter set. It is the second option, after the proof fallback, that needs rules beyond SHRINCS.
 
 | | `W16` (default) | `W256` |
 |---|---:|---:|

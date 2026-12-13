@@ -5,7 +5,9 @@ no durable signer state. The stateful signature follows the SHRINCS byte
 layout (n=16, w=16, 32 chains, target sum 240, unbalanced tree) so sizes are
 comparable, but the tweak encodings are simplified. A second parameter set
 (w=256, 16 chains, target sum 2040) halves the chain bytes for about 8.5
-times the verification hashing. It is not in the SHRINCS draft.
+times the verification hashing. It is a different signature scheme, not a
+SHRINCS parameter set: no SHRINCS verifier accepts it, and on-chain use
+would need its own consensus rules, as the proof fallback does.
 
 Idea
 ----

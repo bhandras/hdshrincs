@@ -593,8 +593,11 @@ spend costs about 0.24~ms of chain hashing and a block of one million vbytes fil
 P2MR inputs (about 6{,}070) about 1.5~s on one core. That is an estimate under that assumption; the
 prototype uses two compressions per step. The two sets use separate hash domains and the verifier
 reads the set from the first signature byte. Theorem~\ref{thm:uf} holds for either set with
-$\Adv^{\mathrm{sig}}$ of that set; we did no parameter-specific analysis of $w=256$, and it is not
-in the SHRINCS draft, so a signature opcode would have to accept it. The draft names this lever and
+$\Adv^{\mathrm{sig}}$ of that set; we did no parameter-specific analysis of $w=256$. It is a
+different signature scheme, not a SHRINCS parameter set: the draft fixes 4-bit digits and reads the
+first signature byte as a leaf height, so no SHRINCS verifier accepts it. On-chain use needs its own
+consensus rules, such as a separately activated CHECKSIGMUX scheme flag~\cite{checksigmux}, as the
+proof fallback does. The draft names this lever and
 declines it, to keep worst-case verification cost per signature byte near that of its stateless
 part; here that cost is 0.44 chain calls per byte at $w=16$ and 7.0 at $w=256$. Larger $w$ continues the trade:
 $w=1024$ gives 13 chains and a 359-byte spend at 7{,}034 chain calls (computed, not built).
@@ -1095,7 +1098,8 @@ relation at about 616 more proof bytes.
 \item \textbf{Hash-only mode.} Theorems~\ref{thm:uf-ho} and~\ref{thm:unl-ho} are paper proofs with
 a Lean case split and several rounds of model review (Section~\ref{sec:method}). Unlinkability holds up to the
 stateless key by design. The signed-message hash is 32 bytes, so the collision term is at the 128-bit level.
-\item \textbf{Anchor parameters.} The $w=256$ set is a size experiment. Its verification cost and
+\item \textbf{Anchor parameters.} The $w=256$ set is a size experiment and needs consensus rules of
+its own (Section~\ref{sec:eval}). Its verification cost and
 its concrete security were not analysed here beyond the counts in Section~\ref{sec:eval}.
 \item \textbf{Anchor scheme.} We assume Assumption~\ref{as:sig}. The message hash is keyed with
 $\mathit{pkseed}$ but not with the root, because the root is recomputed. SHRINCS's own proof is in
@@ -1176,6 +1180,8 @@ Zero-Knowledge Proofs for Hierarchical Deterministic Wallets'', ePrint 2026/1508
 \bibitem{pqhd} conduition, ``Post Quantum HD Wallets with fallback SPHINCS keys'', bitcoindev mailing
 list, 28 March 2026.
 \bibitem{bip360} ``BIP 360: Pay to Merkle Root (P2MR)'', draft v0.13.0, \texttt{bitcoin/bips}, 2026.
+\bibitem{checksigmux} ``CHECKSIGMUX: leaf version 0xc2'', draft, commit \texttt{81bcdb2}, 2026,
+\url{https://github.com/pqc-workgroup/CHECKSIGMUX}.
 \bibitem{bip32} P.~Wuille, BIP32: Hierarchical Deterministic Wallets.
 \bibitem{bip39} M.~Palatinus, P.~Rusnak, A.~Voisine, S.~Bowe, ``Mnemonic code for generating
 deterministic keys'', BIP~39, 2013.

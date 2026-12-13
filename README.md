@@ -153,7 +153,9 @@ No extra fork is needed for hash-only derivation once Bitcoin supports SHRINCS
 spends on P2MR. The wallet chooses the candidate keys and nodes verify a script path.
 The option leaves hold SHRINCS keys with a zero stateless root, which the draft's verifier
 accepts but its text does not describe ([details](docs/DESIGN.md#the-leaf)).
-The optional zero-knowledge fallback would need an extra opcode to check the proof.
+The optional zero-knowledge fallback would need an extra opcode to check the proof. The optional
+w = 256 anchors would need rules of their own too: they are a different signature scheme, not a
+SHRINCS parameter set ([costs](docs/COSTS.md#smaller-signatures-w--256-anchors)).
 
 ### Why does the paper say 663 bytes?
 

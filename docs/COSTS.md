@@ -42,8 +42,8 @@ A whole payment, one input and two outputs:
 
 - HD costs 146 bytes per spend over a plain SHRINCS key on P2MR: four 32-byte hashes in the
   control block, plus 18 bytes for the blind in the key leaf.
-- The w = 256 row costs 8.5 times the verification hashing, and the opcode must accept a signature
-  parameter set that is not in the SHRINCS draft.
+- The w = 256 row costs 8.5 times the verification hashing. It is not a SHRINCS signature: no
+  SHRINCS verifier accepts it, and it needs consensus rules of its own (see "Smaller signatures").
 
 ## How often does the fallback matter?
 
@@ -95,6 +95,14 @@ The first fee bump adds 16 bytes (16 WU).
 instead of 32 chains of up to 15. The default stays `W16`, the SHRINCS draft set. The verifier reads
 the set from the first byte of the signature. Byte layout: `SPEC.md`, "Anchor parameter sets".
 
+**Not valid under the SHRINCS draft.** W256 is a second signature scheme, not a SHRINCS setting.
+The draft fixes `WOTS_C_CHAIN_BITS = 4` and reads the first signature byte as a leaf height, so no
+SHRINCS verifier accepts a W256 signature, whatever the wallet chooses. On-chain use needs either a
+separately specified and activated [CHECKSIGMUX](https://github.com/pqc-workgroup/CHECKSIGMUX)
+scheme flag or an amendment to the draft before it is deployed. Either must specify the encoding,
+the domain separation and the verification cost, and review the security of the parameter set.
+Like the proof fallback, it needs rules beyond SHRINCS.
+
 The same seed gives different anchors and addresses for the two sets.
 
 | | w = 16 | w = 256 |
@@ -127,7 +135,7 @@ Verification time, **estimate**. Assumptions:
 What it costs:
 
 - 8.5 times the verification hashing, and about 11 times the signer grinding.
-- It is not in the SHRINCS draft. An opcode would have to accept this parameter set.
+- Consensus rules of its own, as above.
 - No parameter-specific security analysis was done here (see [proof coverage](PROOFS.md)).
 
 The SHRINCS draft names this lever (raise `WOTS_C_CHAIN_BITS`, which lowers `WOTS_C_CHAIN_COUNT`)
