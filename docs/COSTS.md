@@ -56,7 +56,7 @@ that fell back, so it differs from the fraction of assigned anchors.
 |---|---:|---:|---:|---:|
 | Requests using fallback | 0.044% | 1.689% | 3.976% | 7.689% |
 
-These are workload averages. A particular invoice can lose all its candidates much earlier.
+These are workload averages. An address can run out of candidates much earlier.
 
 ## Hash-only timings
 

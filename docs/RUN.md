@@ -32,7 +32,7 @@ use hash-only P2MR. Their wallet parameters vary.
 
 | File | What it shows |
 |---|---|
-| [examples/01_watch_only_invoices.py](../examples/01_watch_only_invoices.py) | A merchant server derives invoice addresses from the view key only. |
+| [examples/01_watch_only_invoices.py](../examples/01_watch_only_invoices.py) | Derive addresses from the view key alone. |
 | [examples/02_spend_and_fee_bump.py](../examples/02_spend_and_fee_bump.py) | Builds a spend transaction, its weight and fee. An RBF bump costs 16 more bytes. Compares with P2TR and plain SHRINCS. |
 | [examples/03_restore_and_fallback.py](../examples/03_restore_and_fallback.py) | A restore with lost state must use the proof fallback. |
 | [examples/04_chain_observer.py](../examples/04_chain_observer.py) | What a chain observer can and cannot link. |

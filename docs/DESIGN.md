@@ -1,4 +1,4 @@
-# From an invoice to a spend
+# Address derivation and spending
 
 The [README](../README.md) uses hash-only P2MR. The [paper](../paper/hdshrincs.pdf)
 develops the native proof construction first. These are three different address formats.
@@ -14,16 +14,16 @@ All three rows include Bitcoin witness framing, with eight choices and the defau
 `w = 16`. Remove the stack count and item length from the native row to get the
 paper's 663 and 4,395 bytes. See [measurements](COSTS.md) and [proof scope](PROOFS.md).
 
-## One invoice, eight choices
+## Eight candidate anchors per address
 
-The server holds a chain code and public roots. For invoice 7 it derives eight distinct
-indices into the pool of `N` anchors. Each anchor is a small tree of one-time keys.
-The server hides each candidate behind its own 16-byte blind, a value derived from the
-chain code and the invoice and position. Only public commitments leave the signer.
+For address index 7, the watch-only wallet derives eight distinct indices into the
+pool of `N` anchors. Each anchor is a small tree of one-time keys. The wallet derives
+a separate 16-byte blind for each candidate from the chain code, address index and
+candidate position. The blind hides the candidate key in the leaf commitment.
 
 ```mermaid
 flowchart TD
-    V[View key and invoice index] --> A[Eight candidate anchors]
+    V[View key and address index] --> A[Eight candidate anchors]
     V --> F[One fallback key]
     A --> O[Eight blinded scripts]
     O --> T[Option tree root]
@@ -34,11 +34,11 @@ flowchart TD
 
 The signer waits for a spend before assigning an anchor. It chooses uniformly among
 the candidates still free and remembers the assignment. Later signatures for the same
-invoice use the next leaf of that anchor. With depth three, the four serialized
+address use the next leaf of that anchor. With depth three, the four serialized
 witnesses are 751, 767, 783 and 783 bytes. The fifth fast attempt raises
 `RuntimeError` because that anchor is exhausted.
 
-For a new invoice with no free candidate the signer raises `LookupError`. Both cases
+For a new address with no free candidate the signer raises `LookupError`. Both cases
 allow an explicit fallback. The prototype has no top-up protocol. Changing `N` in the
 constructor changes key derivation, so increasing it cannot extend an existing pool.
 
