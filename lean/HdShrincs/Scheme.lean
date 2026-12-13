@@ -25,7 +25,6 @@ structure Ty where
   Seed : Type
   Root : Type
   Blind : Type
-  X : Type
   Y : Type
   Msg : Type
   Sig : Type
@@ -39,36 +38,36 @@ structure Opt (T : Ty) where
   blind : T.Blind
 
 /-- The primitives. `rootFromSig` is the public recomputation of an anchor
-root from a stateful signature. `proofOk` is the fallback proof verifier. -/
+root from a stateful signature. `proofOk` is the fallback proof verifier for
+the statement (salt, y): the salt is the public AES key of the outer block. -/
 structure Prims (T : Ty) where
   optH : T.Salt → TreeHash (Opt T) T.Dig
-  fbH : T.Salt → T.X → T.Y → T.Dig
+  fbH : T.Salt → T.Y → T.Dig
   destH : T.Salt → T.Dig → T.Dig → T.Dest
   rootFromSig : T.Seed → T.Dest → T.Msg → T.Sig → Option T.Root
-  proofOk : T.X → T.Y → T.Dest → T.Msg → T.Proof → Prop
+  proofOk : T.Salt → T.Y → T.Dest → T.Msg → T.Proof → Prop
 
 /-- What the view key derives for one address. -/
 structure AddrData (T : Ty) where
   depth : Nat
   salt : T.Salt
   tree : PTree (Opt T) depth
-  x : T.X
   y : T.Y
 
 variable {T : Ty}
 
 /-- The 32-byte destination. -/
 def AddrData.dest (P : Prims T) (d : AddrData T) : T.Dest :=
-  P.destH d.salt (d.tree.root (P.optH d.salt)) (P.fbH d.salt d.x d.y)
+  P.destH d.salt (d.tree.root (P.optH d.salt)) (P.fbH d.salt d.y)
 
 /-- The hashes bind address `d`: no other input reaches its destination, its
 fallback leaf, or a digest of its option tree. One side of every equation is
 an honest value of `d`. This is the complement of the event `Bad` in the paper. -/
 structure Prims.Binds (P : Prims T) (d : AddrData T) : Prop where
   opt : (P.optH d.salt).Binds d.tree
-  fb : ∀ x y, P.fbH d.salt x y = P.fbH d.salt d.x d.y → x = d.x ∧ y = d.y
+  fb : ∀ y, P.fbH d.salt y = P.fbH d.salt d.y → y = d.y
   dest : ∀ s a b, P.destH s a b = d.dest P →
-    s = d.salt ∧ a = d.tree.root (P.optH d.salt) ∧ b = P.fbH d.salt d.x d.y
+    s = d.salt ∧ a = d.tree.root (P.optH d.salt) ∧ b = P.fbH d.salt d.y
 
 structure FastWit (T : Ty) where
   pos : Nat
@@ -81,7 +80,6 @@ structure FastWit (T : Ty) where
 
 structure FbWit (T : Ty) where
   salt : T.Salt
-  x : T.X
   y : T.Y
   optRoot : T.Dig
   proof : T.Proof
@@ -99,7 +97,7 @@ def verifyFast (P : Prims T) (D : T.Dest) (m : T.Msg) (w : FastWit T) : Prop :=
 
 /-- Fallback verifier: the opening, then the proof bound to (D, m). -/
 def verifyFb (P : Prims T) (D : T.Dest) (m : T.Msg) (w : FbWit T) : Prop :=
-  P.destH w.salt w.optRoot (P.fbH w.salt w.x w.y) = D ∧ P.proofOk w.x w.y D m w.proof
+  P.destH w.salt w.optRoot (P.fbH w.salt w.y) = D ∧ P.proofOk w.salt w.y D m w.proof
 
 def verify (P : Prims T) (D : T.Dest) (m : T.Msg) : Witness T → Prop
   | .fast w => verifyFast P D m w
@@ -122,13 +120,13 @@ theorem fast_binding (P : Prims T) (d : AddrData T) (hb : P.Binds d) (m : T.Msg)
 own statement, bound to (destination, message). -/
 theorem fb_binding (P : Prims T) (d : AddrData T) (hb : P.Binds d) (m : T.Msg)
     (w : FbWit T) (h : verifyFb P (d.dest P) m w) :
-    w.x = d.x ∧ w.y = d.y ∧ P.proofOk d.x d.y (d.dest P) m w.proof := by
+    w.y = d.y ∧ P.proofOk d.salt d.y (d.dest P) m w.proof := by
   obtain ⟨hd, hp⟩ := h
   obtain ⟨hs, _, hf⟩ := hb.dest _ _ _ hd
-  rw [hs] at hf
-  obtain ⟨hx, hy⟩ := hb.fb _ _ hf
-  rw [hx, hy] at hp
-  exact ⟨hx, hy, hp⟩
+  rw [hs] at hf hp
+  have hy := hb.fb _ hf
+  rw [hy] at hp
+  exact ⟨hy, hp⟩
 
 variable {Idx : Type}
 
@@ -143,7 +141,7 @@ inductive Break (P : Prims T) (W : Idx → AddrData T) (log : List (Idx × T.Msg
       (∀ e ∈ log, ((W e.1).dest P, e.2) ≠ ((W i).dest P, m)) →
       Break P W log
   | proof (i : Idx) (m : T.Msg) (π : T.Proof) :
-      P.proofOk (W i).x (W i).y ((W i).dest P) m π →
+      P.proofOk (W i).salt (W i).y ((W i).dest P) m π →
       (∀ e ∈ log, ((W e.1).dest P, e.2) ≠ ((W i).dest P, m)) →
       Break P W log
 
@@ -167,7 +165,7 @@ theorem forgery_reduces (P : Prims T) (W : Idx → AddrData T)
       obtain ⟨o, ho, hsig⟩ := fast_binding P (W i) hb m w acc
       exact Break.anchor i m o w.sig ho hsig hfresh
   | fallback w =>
-      obtain ⟨_, _, hp⟩ := fb_binding P (W i) hb m w acc
+      obtain ⟨_, hp⟩ := fb_binding P (W i) hb m w acc
       exact Break.proof i m w.proof hp hfresh
 
 end HdShrincs

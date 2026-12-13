@@ -2,7 +2,7 @@
 
 "The gist" below means an earlier private prototype from the same line of work. Its `hidden/` circuit is `hdshrincs/zk/proof.c` here.
 
-Research note, 2026-12-13. Continues the gist handoff. Experimental, unaudited, synthetic keys only.
+Research note, 2026-12-13. Continues the gist handoff. Text outside the Result table and the last entries describes lab-v0 (fallback 4,635 B, statement `(x, y)`). See the lab-v1 entry at the end. Experimental, unaudited, synthetic keys only.
 
 ## Result
 
@@ -15,11 +15,11 @@ Combine two things the earlier thread already had, each fixing the other's weakn
 | Gist `hidden/` direct | 49 B | 5,166 B | same | index space |
 | Gist `privacy/`, N = 8 | 288 B | 838 B | 5,954 B | 8 |
 | Gist `privacy/`, N = 1024 | 32,800 B | 1,062 B | 6,178 B | 1,024 |
-| **This note, K = 8** | **49 + 16N B** | **663 B** | **4,635 B** | **at most N addresses fast, then fallback** |
+| **This note, K = 8** | **49 + 16N B** | **663 B** | **4,395 B** | **at most N addresses fast, then fallback** |
 
 - Normal spend is 67 B over plain SHRINCS (+11%). It does not grow with N.
 - Fallback is smaller than SHRINCS's own stateless fallback (5,777 B) and is unlinkable and stateless.
-- Both numbers are measured end to end by the prototype here. The fallback is 65 B of opening plus a 4,570 B proof from the gist's circuit (`hdshrincs/zk/proof.c`, direct mode, 1 input), bound to the address and the transaction digest. Prove and verify each take about 50 to 70 ms on this Mac, through Python.
+- Both numbers are measured end to end by the prototype here. The fallback is 49 B of opening plus a 4,346 B proof from the gist's circuit, modified (lab-v1, see the entry "Shrinking the fallback proof, step 1"; lab-v0 was 65 B plus 4,570 B) (`hdshrincs/zk/proof.c`, direct mode, 1 input), bound to the address and the transaction digest. Prove and verify each take about 50 to 70 ms on this Mac, through Python.
 - The fallback is not a per-spend cost. It is used only when an address has no unused anchor, or after a seed-only restore.
 
 ## Why two paths
@@ -179,3 +179,40 @@ Four `codex exec` runs with `gpt-6.3-astra`, high effort. No refusals. Prompts a
 - **Allocation rule must not read anchor contents.** Referee counterexample: choosing the smallest unused `pkseed` orders the revealed seeds of one wallet, so independent wallets are distinguishable. The rule may read only the set of pick indices, the assigned set and fresh coins (paper, Rule A).
 - **Lower bound refuted a third time.** A hash-prefix scheme (view key stores `lambda/4`-bit prefixes of hashes of secrets) gets `S = N*lambda/2` and breaks the counting claim. See `docs/research/codex/referee-answer.md`, section 5. The paper now presents it as a heuristic in terms of the security level.
 - **Lean hypothesis weakened.** From global injectivity of the hashes to a second-preimage form (`TreeHash.Binds`, `Prims.Binds`): no other input hashes to a digest of the target address.
+
+## 2026-12-13: Shrinking the fallback proof, step 1
+
+Format lab-v1. One input, witness bytes:
+
+| | lab-v0 | lab-v1 |
+|---|---:|---:|
+| Opening | 65 | 49 |
+| Proof | 4,570 | 4,346 |
+| Fallback witness | 4,635 | 4,395 |
+
+Saving: 240 bytes.
+
+Three changes:
+
+- The outer AES no longer commits its round-10 state. Its ciphertext is `y ^ R`, affine in a public value and in committed wires, so the last round pair is checked against that expression. Proof witness is 160 bytes for one input (was 176). Saves 11 x 16 = 176 bytes.
+- The 48-byte library header is not sent. The verifier rebuilds it from the circuit and the parameter set. Saves 48 bytes.
+- The fallback statement is `(salt, y)` with `y = F(salt, R)`. The separate `x` is gone. The opening is 49 bytes, was 65. Saves 16 bytes.
+
+Proof size formula: `3642 + 704n` for `n` pairs sharing one authority (was `3690 + 880n`). Witness is `96 + 64n` bytes. Measured: n = 1: 4,346; n = 2: 5,050; n = 4: 6,458; n = 8: 9,274; n = 16: 14,906.
+
+Shared proof (`Signer.spend_fallback_batch`, `pool.verify_fallback_batch`): `n` fallback inputs of one wallet cost `49n + 3642 + 704n` bytes.
+
+| Inputs | Shared proof | Separate spends |
+|---:|---:|---:|
+| 4 | 6,654 | 17,580 (4 x 4,395; was 4 x 4,635 = 18,540) |
+| 16 | 15,690 | |
+
+A shared proof links its inputs to each other. Spending them in one transaction already does.
+
+Test hook: `zk.tamper_survivors(pairs, authority)` tries every single-byte change of the witness and of each public `y` against the circuit constraints. It returns 0 for the honest statement. The verifier is still not tested against a cheating prover.
+
+Considered and not done:
+
+- Fewer repetitions with deeper trees. Not available under the v3 parameter set, because the library's CRT tables are compiled for tau = 11.
+- Lower `T_open` below 103. Would save 16 bytes per step, but is a non-standard parameter.
+- Other one-way functions (Rain, AIM3, LowMC, MQ). They need a different proof back end and new assumptions.

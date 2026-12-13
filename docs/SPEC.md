@@ -1,6 +1,6 @@
 # HD-SHRINCS lab format
 
-**Status: lab-v0, will change.** Derived from `hdshrincs/pool.py`. If this file and the code
+**Status: lab-v1, will change.** Derived from `hdshrincs/pool.py`. If this file and the code
 disagree, the code is right and this file is a bug. Research prototype, not for funds.
 
 All integers are big-endian. `||` is concatenation. `[x]` is one byte. `u32(i)` is `i` as 4 bytes,
@@ -10,7 +10,7 @@ All integers are big-endian. `||` is concatenation. `[x]` is one byte. `u32(i)` 
 
 | Name | Value |
 |---|---|
-| `TAG` | `b"shrincs-hd-pool/lab-v0/"` |
+| `TAG` | `b"shrincs-hd-pool/lab-v1/"` |
 | `CHAINS` | 32 |
 | `W` | 16 |
 | `TARGET` | 240 (target digit sum) |
@@ -40,7 +40,7 @@ Anchor hashes, all `h16` with these labels:
 | Anchor tree node | `h16("H", pkseed, [j], left, right)` |
 | Option leaf | `h16("opt", salt, [j], pkseed, anchor_root, blind)` |
 | Option tree node | `h16("node", salt, [depth], u32(n), left, right)` |
-| Fallback leaf | `h16("fb", salt, x, y)` |
+| Fallback leaf | `h16("fb", salt, y)` |
 
 ## 2. View key
 
@@ -111,7 +111,8 @@ Input: view key, index `i`. No signer needed.
    new. Stop at `min(K, N)` picks. The order of picks is the leaf position `j`.
 4. `pkseed(a) = prf(C, "pkseed", u32(a))[:16]`.
 5. `leaf_j = h16("opt", salt, [j], pkseed(a_j), T_{a_j}, blind_j)`.
-6. `x = prf(C, "x", u32(i))[:16]`. `y = F(x, R)`. `fb_leaf = h16("fb", salt, x, y)`.
+6. `y = F(salt, R)`. The salt is the AES key of the outer step. There is no separate `x`.
+   `fb_leaf = h16("fb", salt, y)`.
 7. `opt_root` = fold of the `K` leaves. Level 0 is the leaves. At depth `dp`, parent `n` is
    `h16("node", salt, [dp], u32(n), level[2n], level[2n+1])`. Repeat until one value remains. For
    `K = 1` the root is the leaf.
@@ -144,19 +145,26 @@ Each fee bump on the same address adds one auth node, so +16 bytes.
 |---:|---:|---|
 | 0 | 1 | `FALLBACK` |
 | 1 | 16 | `salt` |
-| 17 | 16 | `x` |
-| 33 | 16 | `y` |
-| 49 | 16 | `opt_root` |
-| 65 | 4,570 | proof |
-| **Total** | **4,635** | |
+| 17 | 16 | `y` |
+| 33 | 16 | `opt_root` |
+| 49 | 4,346 | proof |
+| **Total** | **4,395** | |
 
-The proof is for the relation: public `(x, y)`, secret 16-byte `a`, with `R = F(INNER, a)` and
-`y = F(x, R)`. Measured size is `3690 + 880n` bytes for `n` outputs sharing one authority. Here
-`n = 1`.
+The opening is 49 bytes (`pool.OPENING`).
 
-Proof context (Fiat-Shamir): `TAG || "fallback/" || D || msg`. The engine hashes
-`SHA-256(D_ENGINE || x || y || context)` as the label, where
-`D_ENGINE = b"shrincs-hd-pool/lab-v0/vole-f5cd17b-em128s-v3/"`. Proof buffer limit is 65,536 bytes.
+The proof is for the relation: public pairs `(x_j, y_j)`, secret 16-byte `a`, with
+`R = F(INNER, a)` and `y_j = F(x_j, R)` for every `j`. For an address, `x_j` is its salt. Measured
+size is `3642 + 704n` bytes for `n` pairs sharing one authority. Here `n = 1`. The witness inside
+the proof is `96 + 64n` bytes. The 48-byte library header is not sent. The verifier rebuilds it
+from the circuit and the parameter set. The verifier rejects a proof whose length is not exactly
+`3642 + 704n`.
+
+Proof context (Fiat-Shamir): `TAG || "fallback/" || [n] || D_1 .. D_n || msg`
+(`pool._fallback_context`). The engine hashes
+`SHA-256(D_ENGINE || len(statement) as 2 bytes || statement || context)` as the label, where
+`statement = x_1 || y_1 || .. || x_n || y_n` and
+`D_ENGINE = b"shrincs-hd-pool/lab-v1/vole-f5cd17b-em128s-v3/"`. The engine accepts 1 to 32 pairs
+(`zk.MAX_PAIRS`). Proof buffer limit is 65,536 bytes.
 
 ## 8. Verification
 
@@ -179,12 +187,41 @@ No view key, no pool, no index.
 ### 8.2 Fallback: `verify_fallback(dest, msg, wit)`
 
 1. Reject if the proof library is not built.
-2. Reject if `len(wit) < 65` or `wit[0] != FALLBACK`.
-3. Read `salt, x, y, opt_root` at offsets 1, 17, 33, 49. Reject unless
-   `dest(salt, opt_root, h16("fb", salt, x, y)) == dest`.
-4. Verify `wit[65:]` as a proof for `(x, y)` with context `TAG || "fallback/" || dest || msg`.
-   Reject if the proof length is 0 or above 65,536.
-5. Accept iff the proof verifies.
+2. Split `wit` into `opening = wit[:49]` and `proof = wit[49:]`. This is `verify_fallback_batch`
+   with one destination.
+3. Reject if `len(opening) != 49`, `opening[0] != FALLBACK`, or `len(dest) != 32`.
+4. Read `salt, y, opt_root` at offsets 1, 17, 33. Reject unless
+   `dest(salt, opt_root, h16("fb", salt, y)) == dest`. The statement pair is `(salt, y)`.
+5. Verify `proof` for the pair with context `TAG || "fallback/" || [1] || dest || msg`. Reject if
+   the proof length is not 4,346.
+6. Accept iff the proof verifies.
+
+### 8.3 Shared proof: `verify_fallback_batch(dests, msg, openings, proof)`
+
+1. Reject if the proof library is not built, if `n = len(dests)` is not in `1..32`, or if
+   `len(openings) != n`.
+2. Check every opening against its destination as in 8.2 steps 3 and 4. Reject if any fails.
+3. Verify `proof` for the `n` pairs, in order, with context
+   `TAG || "fallback/" || [n] || D_1 .. D_n || msg`. Reject if the proof length is not `3642 + 704n`.
+4. Accept iff the proof verifies.
+
+## Shared proof
+
+`Signer.spend_fallback_batch(indices, msg)` returns `(openings, proof)`. One proof covers `n`
+fallback inputs of one wallet.
+
+| Item | Value |
+|---|---|
+| Openings | `49n` bytes |
+| Proof | `3642 + 704n` bytes |
+| Total | `49n + 3642 + 704n` bytes |
+| 4 inputs | 6,654 bytes (4 separate spends: 4 x 4,395 = 17,580) |
+| 16 inputs | 15,690 bytes |
+
+- The context binds `n`, the order of the destinations and the message. Reordering or dropping an
+  input fails verification.
+- A shared proof links its inputs to each other. Spending them in one transaction already does.
+- A batch proof appended to a single opening fails `verify_fallback`.
 
 ## 9. Signer state rules
 
@@ -196,7 +233,7 @@ No view key, no pool, no index.
 | A fee bump reuses the address's anchor and signs with its next leaf. | The anchor is already linked to the address. Each bump adds 16 bytes. |
 | An anchor with `d + 1` leaves allows `d + 1` signatures. | The next one raises an error. |
 | An address with no free pick must use the fallback. | `spend` raises `LookupError`. |
-| After a restore from seed alone (`Signer(..., restored=True)`), the fast path is disabled. | Used leaves are not in the seed. Reusing a leaf is unsafe. Only `spend_fallback` works. |
+| After a restore from seed alone (`Signer(..., restored=True)`), the fast path is disabled. | Used leaves are not in the seed. Reusing a leaf is unsafe. Only `spend_fallback` and `spend_fallback_batch` work. |
 | A new pool after restore needs randomness that is not in the seed. | Generating a new pool is not implemented. |
 | State is in memory only. | A real signer must write state durably before signing. |
 
@@ -211,3 +248,19 @@ No view key, no pool, no index.
 - There is no SHRINCS stateless part in the anchor. The stateless path is replaced by the proof-based
   fallback.
 - Anchors are independent small trees, one per pool entry, not one SHRINCS key.
+
+## Changes from lab-v0
+
+- `TAG` is `b"shrincs-hd-pool/lab-v1/"`. The engine domain `D_ENGINE` is
+  `b"shrincs-hd-pool/lab-v1/vole-f5cd17b-em128s-v3/"`.
+- The fallback statement is `(salt, y)` with `y = F(salt, R)`. The separate `x` is gone.
+- The fallback leaf is `h16("fb", salt, y)`. `View.parts(i)` returns 6 values.
+- The fallback opening is 49 bytes, was 65.
+- The outer AES does not commit its round-10 state. Its witness is 64 bytes per input instead of 80
+  (the proof witness is `96 + 64n` bytes). This saves 176 bytes.
+- The 48-byte library header is not sent. This saves 48 bytes.
+- Proof size is `3642 + 704n` bytes, was `3690 + 880n`. One input: 4,346 bytes, was 4,570.
+- Fallback witness is 4,395 bytes, was 4,635. Saving 240.
+- The proof context binds the number of inputs and all destinations.
+- New: shared proof (`spend_fallback_batch`, `verify_fallback_batch`).
+- New engine test hook `zk.tamper_survivors`.

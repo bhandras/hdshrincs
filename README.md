@@ -14,8 +14,8 @@ spend. SHRINCS has no such thing: only the signer can compute a fresh public key
 part. HD-SHRINCS gives a watch-only party a view key of `49 + 16N` bytes. From it the party derives
 32-byte destinations without the signer, as many as the index space allows (2^32 in the
 prototype). Spends are unlinkable to anyone without the view key. A normal spend is a 663-byte witness and uses only hashing. When the pool of one-time anchors
-runs out, or signing state is lost, the signer uses a stateless 4,635-byte fallback based on a
-zero-knowledge proof.
+runs out, or signing state is lost, the signer uses a stateless 4,395-byte fallback based on a
+zero-knowledge proof. Several fallback inputs of one wallet can share one proof.
 
 ## Results
 
@@ -27,11 +27,11 @@ Witness bytes, excluding transaction framing. From the evaluation table in `pape
 | NAEST (FAEST-128f, estimate) | 32 B + seed | 7,210 | same | index space |
 | Proof per spend, plus a SHRINCS key (earlier prototype) | 49 | 5,166 | same | index space |
 | All-N commitment, N = 1024 (earlier prototype) | 32,800 | 1,062 | 6,178 | 1,024 |
-| **HD-SHRINCS, K = 8** | `49 + 16N` | **663** | **4,635** | at most N addresses fast, then fallback |
+| **HD-SHRINCS, K = 8** | `49 + 16N` | **663** | **4,395** | at most N addresses fast, then fallback |
 
 - Normal spend is 67 bytes over plain SHRINCS. It does not grow with N.
 - A fee bump on the same address costs 16 more bytes.
-- Fallback is 65 bytes of opening plus a 4,570-byte proof.
+- Fallback is 49 bytes of opening plus a 4,346-byte proof. It was 4,635 bytes (65 + 4,570) in format lab-v0.
 - Fallback prove and verify take 50 to 80 ms each through Python (paper, section Evaluation).
 
 ## How it works
@@ -51,7 +51,7 @@ For address `i`, the view key holder computes:
 
 - a salt and `K` distinct pool indices from `PRF(C, ...)`
 - one option leaf per index, each hiding its anchor root behind a blind
-- a fallback leaf from `(x_i, y_i = F(x_i, R))`
+- a fallback leaf from `y_i = F(salt_i, R)`
 - the destination: a hash of the salt, the Merkle root of the `K` option leaves, and the fallback leaf
 
 ```mermaid
@@ -66,7 +66,7 @@ flowchart TD
     L1 --> MR
     LK --> MR
     MR --> D[destination D_i = SHA-256 of s_i, Merkle root, fallback leaf]
-    FB[fallback leaf: s_i, x_i, y_i] --> D
+    FB[fallback leaf: s_i, y_i] --> D
 ```
 
 No signer is needed. Byte-level steps are in `docs/SPEC.md`.
@@ -85,15 +85,27 @@ No signer is needed. Byte-level steps are in `docs/SPEC.md`.
 
 The verifier needs no view key, no pool and no index.
 
-### 4. Fallback spend (4,635 bytes)
+### 4. Fallback spend (4,395 bytes)
 
-1. The signer opens the fallback leaf: salt, `x_i`, `y_i` and the option root.
-2. It attaches a non-interactive proof that it knows `a` with `y = F(x, F(c, a))`. The destination and
+1. The signer opens the fallback leaf: salt, `y_i` and the option root (49 bytes).
+2. It attaches a non-interactive proof that it knows `a` with `y = F(salt, F(c, a))`. The destination and
    message are absorbed into the proof transcript.
 3. The verifier checks the opening against `D_i`, then the proof.
 
 No signing state is used. The prototype proof is VOLE-in-the-Head (FAEST v3, EM-128s parameters) via
-libtalos_voleith.
+libtalos_voleith. The proof is 4,346 bytes. The size formula is `3642 + 704n` for `n` inputs sharing one proof.
+
+#### Shared proof for several inputs
+
+`Signer.spend_fallback_batch(indices, msg)` returns `n` openings and one proof. The cost is
+`49n + 3642 + 704n` bytes.
+
+| Inputs | Shared proof | Separate spends |
+|---:|---:|---:|
+| 4 | 6,654 | 17,580 |
+| 16 | 15,690 | |
+
+A shared proof links its inputs to each other. Spending them in one transaction already does.
 
 ### 5. When the pool runs out
 
@@ -181,7 +193,9 @@ of view-key bits per unlinkable spend.
 - The assumptions in the paper section "Assumptions". The hidden-input AES assumption is
   non-standard: the secret is the plaintext and the varying public value is the key. The standard
   direction costs about 616 more proof bytes.
-- The proof verifier is not tested against a cheating prover. Tests only show the honest prover
+- A constraint-level tamper test passes: every single-byte change of the witness or of a public `y`
+  breaks a circuit constraint (`zk.tamper_survivors` returns 0).
+- The proof verifier is still not tested against a cheating prover. Tests only show the honest prover
   refusing a wrong witness.
 - The anchor signature is a simplified SHRINCS stateful path, not the reference implementation.
 - Signer state is in memory only. A real signer needs durable state before signing.
@@ -202,9 +216,33 @@ Per input at 10 sat/vB, from `examples/02_spend_and_fee_bump.py`. The output typ
 | P2TR key spend | 230 | 57.50 | 575 |
 | Plain SHRINCS (548 sig + 48 pk) | 765 | 191.25 | 1,913 |
 | HD-SHRINCS fast | 831 | 207.75 | 2,078 |
-| HD-SHRINCS fallback | 4,803 | 1,200.75 | 12,008 |
+| HD-SHRINCS fallback | 4,563 | 1,140.75 | 11,408 |
 
 A fee bump adds 16 bytes (16 WU).
+
+## Relation to P2MR and the SPHINCS-backup HD proposal
+
+conduition's "Post Quantum HD Wallets with fallback SPHINCS keys" (bitcoindev, 28 March 2026) keeps
+BIP32 for a Schnorr leaf and adds one SPHINCS key per account as a backup leaf of a P2MR (BIP360)
+output. That key cannot be rerandomized, so every unhardened child commits to the same one, hidden
+until spent by a per-address nonce in the leaf script.
+
+| | SPHINCS-backup proposal | HD-SHRINCS |
+|---|---|---|
+| Everyday spend | Schnorr, not post-quantum | 663 B hash-based, post-quantum |
+| View key | constant size | `49 + 16N` bytes, `N` fast addresses |
+| Backup or fallback spend | shared SPHINCS key, hash-only | 4,395 B proof, AES and VOLE-in-the-Head assumptions |
+| Backup spends link to each other | yes, same key revealed | no |
+
+- The two fit together. The destination here is a Merkle root over `K` option leaves and one
+  fallback leaf, which is the shape of a P2MR output. An option leaf is that proposal's script form:
+  a nonce (our blind), then the anchor key.
+- With P2MR and a stateful hash-signature opcode, the fast path needs no new output type. Estimated
+  witness: about 735 bytes against 663 here, because P2MR hashes are 32 bytes and the anchor root is
+  pushed, not recomputed. This is an estimate, not an implementation.
+- A Schnorr leaf can be added next to the option leaves for cheap spends today.
+- The fallback leaf can be either kind: a shared hash-based key (no new assumption, larger, links
+  fallback spends) or the proof used here (needs its own opcode).
 
 ## Limitations
 
@@ -223,9 +261,13 @@ From the paper:
 
 ## Next steps
 
-1. Shrink the fallback proof. Candidates in `docs/research/NOTES.md` and the paper: 4,394 bytes (AES,
-   endpoint optimisation, projection), about 2,640 bytes (multivariate quadratic map, parameters not
-   validated).
+1. Shrink the fallback proof. Step 1 is done: the fallback went from 4,635 to 4,395 bytes (proof
+   4,570 to 4,346, opening 65 to 49), and inputs can share one proof. Remaining options, none done:
+   - fewer repetitions with deeper trees (not available under the v3 parameter set: the library's
+     tables are compiled for tau = 11)
+   - a lower `T_open` than 103 (non-standard parameter, saves 16 bytes per step)
+   - other one-way functions (Rain, AIM3, LowMC, MQ), which need a different proof back end and
+     new assumptions
 2. Cryptanalysis of the hidden-input AES assumption, or switch to the standard direction.
 3. Test the proof verifier against a prover that skips its own consistency check.
 4. Specify top-up: epochs, index ranges, descriptor format.
@@ -238,6 +280,7 @@ From the paper:
 - Botta, Pospieszalski, Ragnoli, Ranvier, "ZKPoSP", ePrint 2026/1508.
 - Alkadri et al., "Deterministic Wallets in a Quantum World", CCS 2020, ePrint 2020/1149.
 - FAEST specification v3.0, <https://faest.info>.
+- conduition, "Post Quantum HD Wallets with fallback SPHINCS keys", bitcoindev, 28 March 2026.
 - Wuille, BIP32: Hierarchical Deterministic Wallets.
 
 ## License

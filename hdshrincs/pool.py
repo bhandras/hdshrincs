@@ -10,10 +10,11 @@ Idea
 xpub   = chain code C, fallback root R, and a pool of N one-time anchors.
          An anchor is the 16-byte root of a small independent stateful tree.
 address = commitment to K anchors picked from the pool by PRF(C, i), each
-         behind its own blind, plus one fallback leaf (x_i, y_i = F(x_i, R)).
+         behind its own blind, plus one fallback leaf y_i = F(salt_i, R).
 fast spend     = open one unused anchor, sign with it. Hash-only.
 fallback spend = open the fallback leaf and prove knowledge of the authority
          behind R in zero knowledge (NAEST-style). The proof is the signature.
+         Several fallback inputs of one wallet can share one proof.
          Needs ./build.sh (zk/proof.c on libtalos_voleith). Without the build
          the fast path still runs, with a SHA-256 stand-in for F.
 """
@@ -27,7 +28,7 @@ try:
 except OSError:             # proof library not built
     zk = None
 
-TAG = b"shrincs-hd-pool/lab-v0/"
+TAG = b"shrincs-hd-pool/lab-v1/"
 CHAINS, W, TARGET = 32, 16, 240
 FAST, FALLBACK = b"\x00", b"\x01"
 INNER = b"hd-lab/root/v1!\0"
@@ -144,6 +145,7 @@ def anchor_root_from_sig(sig, pkseed, msg):
 
 def F(x, r):
     """Fallback one-way step: AES128_x(r) XOR r, the function the proof covers.
+    The public key x is the address salt, so the opening does not carry it.
     Addresses differ between the real F and the stand-in."""
     return zk.f(x, r) if zk else h16(b"Fzk", x, r)
 
@@ -203,13 +205,12 @@ class View:
         picks = self.picks(i)
         leaves = [_leaf(salt, j, self.pkseed(a), self.anchors[a], blinds[j])
                   for j, a in enumerate(picks)]
-        x = prf(self.chain, b"x", u32(i))[:16]
-        y = F(x, self.fb_root)
-        fb_leaf = h16(b"fb", salt, x, y)
-        return salt, picks, blinds, leaves, x, y, fb_leaf
+        y = F(salt, self.fb_root)
+        fb_leaf = h16(b"fb", salt, y)
+        return salt, picks, blinds, leaves, y, fb_leaf
 
     def address(self, i):
-        salt, _, _, leaves, _, _, fb_leaf = self.parts(i)
+        salt, _, _, leaves, _, fb_leaf = self.parts(i)
         return _dest(salt, _fold(salt, leaves), fb_leaf)
 
 
@@ -246,24 +247,39 @@ def verify(dest, msg, wit):
     return hmac.compare_digest(_dest(salt, node, path[-16:]), dest)
 
 
-def fallback_statement(dest, wit):
-    """Check the fallback opening and return the (x, y) the proof must cover.
-    Returns None if the opening is wrong. Does NOT verify any proof."""
-    if len(wit) < 65 or wit[:1] != FALLBACK:
+OPENING = 49        # mode byte, salt, y, option root
+
+
+def fallback_statement(dest, opening):
+    """Check a fallback opening and return the (x, y) pair the proof must
+    cover, with x = salt. None if the opening is wrong. Verifies no proof."""
+    if len(opening) != OPENING or opening[:1] != FALLBACK or len(dest) != 32:
         return None
-    salt, x, y, opt_root = wit[1:17], wit[17:33], wit[33:49], wit[49:65]
-    if not hmac.compare_digest(_dest(salt, opt_root, h16(b"fb", salt, x, y)), dest):
+    salt, y, opt_root = opening[1:17], opening[17:33], opening[33:49]
+    if not hmac.compare_digest(_dest(salt, opt_root, h16(b"fb", salt, y)), dest):
         return None
-    return x, y
+    return salt, y
+
+
+def _fallback_context(dests, msg):
+    return TAG + b"fallback/" + bytes([len(dests)]) + b"".join(dests) + msg
+
+
+def verify_fallback_batch(dests, msg, openings, proof):
+    """One proof for several destinations of the same wallet. Every opening is
+    checked against its destination, then the proof against all of them."""
+    if zk is None:
+        raise RuntimeError("run ./build.sh first")
+    if not 1 <= len(dests) <= zk.MAX_PAIRS or len(dests) != len(openings):
+        return False
+    pairs = [fallback_statement(d, o) for d, o in zip(dests, openings)]
+    return None not in pairs and zk.verify(pairs, proof, _fallback_context(dests, msg))
 
 
 def verify_fallback(dest, msg, wit):
     """Public verifier for the fallback path: opening, then the proof bound
     to this destination and message."""
-    if zk is None:
-        raise RuntimeError("run ./build.sh first")
-    st = fallback_statement(dest, wit)
-    return st is not None and zk.verify(*st, wit[65:], TAG + b"fallback/" + dest + msg)
+    return verify_fallback_batch([dest], msg, [wit[:OPENING]], wit[OPENING:])
 
 
 class Signer:
@@ -303,7 +319,7 @@ class Signer:
         full the pool is. A wallet may pass `anchor` to follow its own plan,
         as long as that plan looks at anchors and never at positions.
         """
-        salt, picks, blinds, leaves, _, _, fb_leaf = self.view.parts(i)
+        salt, picks, blinds, leaves, _, fb_leaf = self.view.parts(i)
         free = self.free(i)
         if anchor is None:
             if not free:
@@ -322,15 +338,21 @@ class Signer:
                 _siblings(salt, leaves, j) + fb_leaf)
 
     def fallback_opening(self, i):
-        salt, _, _, leaves, x, y, _ = self.view.parts(i)
-        return FALLBACK + salt + x + y + _fold(salt, leaves)
+        salt, _, _, leaves, y, _ = self.view.parts(i)
+        return FALLBACK + salt + y + _fold(salt, leaves)
+
+    def spend_fallback_batch(self, indices, msg):
+        """Stateless spend of several addresses with one shared proof.
+        Returns (openings, proof). The proof links these inputs to each other,
+        which spending them in one transaction already does."""
+        if zk is None:
+            raise RuntimeError("run ./build.sh first")
+        openings = [self.fallback_opening(i) for i in indices]
+        dests = [self.view.address(i) for i in indices]
+        pairs = [(o[1:17], o[17:33]) for o in openings]
+        return openings, zk.prove(pairs, self._authority, _fallback_context(dests, msg))
 
     def spend_fallback(self, i, msg):
         """Stateless spend. Uses no anchor and no signing state."""
-        if zk is None:
-            raise RuntimeError("run ./build.sh first")
-        opening = self.fallback_opening(i)
-        dest = self.view.address(i)
-        proof = zk.prove(opening[17:33], opening[33:49], self._authority,
-                         TAG + b"fallback/" + dest + msg)
-        return opening + proof
+        openings, proof = self.spend_fallback_batch([i], msg)
+        return openings[0] + proof

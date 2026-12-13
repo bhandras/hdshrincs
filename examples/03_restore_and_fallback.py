@@ -49,10 +49,32 @@ def main():
     ok = pool.verify_fallback(view.address(5), sh, wit)
     tx.witnesses = [[wit]]
     print("\nfallback spend of address 5 from the restored signer")
-    print(f"  witness {len(wit)} bytes (65 opening + {len(wit) - 65} proof)")
+    print(f"  witness {len(wit)} bytes ({pool.OPENING} opening + {len(wit) - pool.OPENING} proof)")
     print(f"  verifies with pool.verify_fallback: {ok}")
     print(f"  tx weight {tx.weight()}, vsize {tx.vsize()}")
     print(f"  fast verifier accepts it: {pool.verify(view.address(5), sh, wit)}")
+    sweep(restored, view)
+
+
+def sweep(restored, view):
+    """Spend 4 funded addresses in one transaction with one shared proof."""
+    idx = [10, 11, 12, 13]
+    dests = [view.address(i) for i in idx]
+    coins = [hashlib.sha256(b"sweep funding %d" % i).digest() for i in idx]
+    spent = [btc.TxOut(40_000, btc.script_pubkey(d)) for d in dests]
+    tx = btc.Tx(2, [btc.TxIn(c, 0) for c in coins],
+                [btc.TxOut(4 * 40_000 - 8000, b"\x51\x20" + bytes(range(32)))])
+    sighashes = [btc.sighash(tx, k, spent) for k in range(len(idx))]
+    msg = hashlib.sha256(b"".join(sighashes)).digest()
+    openings, proof = restored.spend_fallback_batch(idx, msg)
+    ok = pool.verify_fallback_batch(dests, msg, openings, proof)
+    total = sum(map(len, openings)) + len(proof)
+    single = len(restored.spend_fallback(idx[0], msg))
+    print("\nsweep: 4 funded addresses, one transaction, one shared proof")
+    print(f"  verifies with pool.verify_fallback_batch: {ok}")
+    print(f"  total witness {total} bytes ({4} x {pool.OPENING} openings + {len(proof)} proof)")
+    print(f"  per input {total / 4:.0f} bytes")
+    print(f"  4 separate proofs would cost {4 * single} bytes")
 
 
 if __name__ == "__main__":

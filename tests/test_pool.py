@@ -56,7 +56,7 @@ class Pool(unittest.TestCase):
         cold = hd.Signer(SEED, n=64, k=8, depth=3, account=3)
         other = hd.Signer(bytes(32), n=64, k=8, depth=3)
         d = cold.view.address(9)
-        salt, picks, blinds, leaves, _, _, fb = cold.view.parts(9)
+        salt, picks, blinds, leaves, _, fb = cold.view.parts(9)
         key = other._anchors[0]
         sig = key.sign(d + b"tx")
         forged = (hd.FAST + bytes([0, 3]) + salt + cold.view.pkseed(picks[0]) +
@@ -133,7 +133,7 @@ class Pool(unittest.TestCase):
         opens = [cold.fallback_opening(i) for i in (8, 9, 10)]
         for i, o in zip((8, 9, 10), opens):
             self.assertIsNotNone(hd.fallback_statement(cold.view.address(i), o))
-        parts = [{o[j:j+16] for j in range(1, 65, 16)} for o in opens]
+        parts = [{o[j:j+16] for j in range(1, 49, 16)} for o in opens]
         for a, b in itertools.combinations(parts, 2):
             self.assertFalse(a & b)
         self.assertIsNone(hd.fallback_statement(cold.view.address(9), opens[0]))
@@ -150,22 +150,22 @@ class Fallback(unittest.TestCase):
         d = self.view.address(5)
         w = self.cold.spend_fallback(5, b"tx")
         self.assertTrue(hd.verify_fallback(d, b"tx", w))
-        self.assertEqual(len(w), 65 + 4570)
+        self.assertEqual(len(w), 49 + 4346)
 
     def test_rejects(self):
         d = self.view.address(6)
         w = self.cold.spend_fallback(6, b"tx")
         self.assertFalse(hd.verify_fallback(d, b"other tx", w))
         self.assertFalse(hd.verify_fallback(self.view.address(7), b"tx", w))
-        for pos in (1, 17, 33, 49, 65, 200, 2000, len(w) - 1):
+        for pos in (1, 17, 33, 49, 200, 2000, len(w) - 1):
             bad = w[:pos] + bytes([w[pos] ^ 1]) + w[pos+1:]
             self.assertFalse(hd.verify_fallback(d, b"tx", bad), pos)
 
     def test_proof_does_not_move_between_addresses(self):
         d1, d2 = self.view.address(1), self.view.address(2)
         w1, w2 = self.cold.spend_fallback(1, b"tx"), self.cold.spend_fallback(2, b"tx")
-        self.assertFalse(hd.verify_fallback(d2, b"tx", w2[:65] + w1[65:]))
-        self.assertFalse(hd.verify_fallback(d1, b"tx", w1[:65] + w2[65:]))
+        self.assertFalse(hd.verify_fallback(d2, b"tx", w2[:49] + w1[49:]))
+        self.assertFalse(hd.verify_fallback(d1, b"tx", w1[:49] + w2[49:]))
 
     def test_view_holder_cannot_prove(self):
         # The view holds R but not the authority behind it. Using R itself, or
@@ -174,14 +174,42 @@ class Fallback(unittest.TestCase):
         # exercise the verifier against a prover that skips its own check.
         d = self.view.address(3)
         opening = self.cold.fallback_opening(3)
-        x, y = opening[17:33], opening[33:49]
-        ctx = hd.TAG + b"fallback/" + d + b"tx"
+        x, y = opening[1:17], opening[17:33]      # x is the salt
+        ctx = hd._fallback_context([d], b"tx")
         for guess in (self.view.fb_root, bytes(16), x):
             try:
-                proof = hd.zk.prove(x, y, guess, ctx)
+                proof = hd.zk.prove([(x, y)], guess, ctx)
             except RuntimeError:
                 continue            # prover refused the wrong witness
             self.assertFalse(hd.verify_fallback(d, b"tx", opening + proof))
+
+    def test_constraints_bind_every_byte(self):
+        # Every single-byte change of the witness or of a public y must break
+        # at least one circuit constraint. 0 survivors is the only good answer.
+        opening = self.cold.fallback_opening(3)
+        pair = (opening[1:17], opening[17:33])
+        self.assertEqual(hd.zk.tamper_survivors([pair], self.cold._authority), 0)
+        opening2 = self.cold.fallback_opening(4)
+        pair2 = (opening2[1:17], opening2[17:33])
+        self.assertEqual(hd.zk.tamper_survivors([pair, pair2], self.cold._authority), 0)
+
+    def test_shared_proof(self):
+        idx = [0, 1, 2, 3]
+        dests = [self.view.address(i) for i in idx]
+        openings, proof = self.cold.spend_fallback_batch(idx, b"tx")
+        self.assertTrue(hd.verify_fallback_batch(dests, b"tx", openings, proof))
+        self.assertEqual(sum(map(len, openings)) + len(proof), 6654)
+        self.assertFalse(hd.verify_fallback_batch(dests[::-1], b"tx", openings[::-1], proof))
+        self.assertFalse(hd.verify_fallback_batch(dests[::-1], b"tx", openings, proof))
+        self.assertFalse(hd.verify_fallback_batch(dests[:3], b"tx", openings[:3], proof))
+        self.assertFalse(hd.verify_fallback_batch(dests, b"other", openings, proof))
+        self.assertFalse(hd.verify_fallback(dests[0], b"tx", openings[0] + proof))
+
+    def test_proof_size_formula(self):
+        for n in (1, 2, 4):
+            _, proof = self.cold.spend_fallback_batch(list(range(20, 20 + n)), b"tx")
+            self.assertEqual(len(proof), hd.zk.proof_size(n))
+            self.assertEqual(len(proof), 3642 + 704 * n)
 
     def test_works_after_pool_is_empty_and_state_is_lost(self):
         cold = hd.Signer(SEED, n=8, k=8, depth=1, account=8)
@@ -195,15 +223,15 @@ class Fallback(unittest.TestCase):
 
     def test_no_shared_field_and_fresh_proofs(self):
         ws = [self.cold.spend_fallback(i, b"tx") for i in (10, 11, 12)]
-        heads = [{w[j:j+16] for j in range(1, 65, 16)} for w in ws]
+        heads = [{w[j:j+16] for j in range(1, 49, 16)} for w in ws]
         for a, b in itertools.combinations(heads, 2):
             self.assertFalse(a & b)
         again = self.cold.spend_fallback(10, b"tx")
-        self.assertNotEqual(again[65:], ws[0][65:])     # randomized proof
+        self.assertNotEqual(again[49:], ws[0][49:])     # randomized proof
         # Any 16-byte window two proofs of this wallet share must also show
         # up in a proof from an unrelated wallet (format constants, padding).
         def windows(w):
-            return {w[j:j+16] for j in range(65, len(w) - 15)}
+            return {w[j:j+16] for j in range(49, len(w) - 15)}
         other = hd.Signer(bytes(32), n=8, k=8, depth=1)
         public = windows(other.spend_fallback(0, b"tx")) | {bytes(16)}
         for a, b in itertools.combinations(map(windows, ws), 2):
@@ -224,8 +252,12 @@ def sizes():
         t1 = time.perf_counter(); ok = hd.verify_fallback(cold.view.address(0), b"tx", w)
         t2 = time.perf_counter()
         assert ok
-        print(f"  pooled fallback spend:              {len(w)} (65 opening + {len(w)-65} proof,"
+        print(f"  pooled fallback spend:              {len(w)} ({hd.OPENING} opening + {len(w)-hd.OPENING} proof,"
               f" measured; prove {1000*(t1-t0):.0f} ms, verify {1000*(t2-t1):.0f} ms)")
+        openings, proof = cold.spend_fallback_batch([0, 1, 2, 3], b"tx")
+        total = sum(map(len, openings)) + len(proof)
+        print(f"  shared proof, 4 fallback inputs:    {total} ({total // 4} per input, "
+              f"vs {4 * len(w)} for 4 separate proofs)")
     else:
         print("  pooled fallback spend:              not built, run ./build.sh")
     for n in (64, 256, 1024, 4096):

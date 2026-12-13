@@ -13,7 +13,7 @@ from hdshrincs import pool
 FEE_RATE = 10            # sat/vB
 FUNDED = 100_000         # sats
 PAYMENT = 60_000
-FALLBACK_CONST = 4635    # bytes, size of a real fallback witness
+FALLBACK_CONST = 4395    # bytes, size of a real fallback witness
 
 
 def build(coin, change_dest, change, witness=None):

@@ -9,11 +9,11 @@ files contain no `sorry`.
 |---|---|---|
 | `HdShrincs/Merkle.lean` | `path_binding` | If the hashes bind an honest tree (`TreeHash.Binds`), a path that recomputes its root has the honest length and opens the honest leaf at the position its directions name. |
 | `HdShrincs/Scheme.lean` | `fast_binding` | Given `P.Binds d`, an accepted fast witness contains a signature that recomputes to the root of an anchor committed in address `d`, on (destination, message). |
-| `HdShrincs/Scheme.lean` | `fb_binding` | Given `P.Binds d`, an accepted fallback witness proves that address's own statement `(x, y)`, bound to (destination, message). |
+| `HdShrincs/Scheme.lean` | `fb_binding` | Given `P.Binds d`, an accepted fallback witness proves that address's own statement, bound to (destination, message). In lab-v1 the statement is `(salt, y)`. There is no `x`. |
 | `HdShrincs/Scheme.lean` | `forgery_reduces` | Given `hb : P.Binds (W i)` and `hD` (no other index has the same destination), a witness accepted for a fresh (index, message) pair yields a fresh anchor signature or a fresh proof (`Break`). |
 | `HdShrincs/Budget.lean` | `budget`, `shared_anchor` | Pigeonhole only. An injection from `Fin m` into `Fin n` forces `m <= n`. `n + 1` addresses over `n` anchors: two share an anchor. |
 | `HdShrincs/Unlink.lean` | `splitBij`, `real_factors`, `ideal_factors`, `selected_free` | See below. |
-| `HdShrincs/Sizes.lean` | `stateful_first`, `fast_k8`, `fast_k8_overhead`, `fee_bump`, `fallback_total`, `fallback_below_shrincs_stateless`, `xpub_1024`, `proof_fit` | Byte counts, checked by `decide`: first stateful signature 548, fast witness 663 at K = 8 (67 over 596), fee bump +16, fallback 4,635 (below 5,825), view key 16,433 at 1,024 anchors, proof size formula `3690 + 880n` fits five measured sizes. |
+| `HdShrincs/Sizes.lean` | `stateful_first`, `fast_k8`, `fast_k8_overhead`, `fee_bump`, `fallback_total`, `fallback_saving`, `batch_of_4`, `fallback_below_shrincs_stateless`, `xpub_1024`, `proof_fit` | Byte counts, checked by `decide`: first stateful signature 548, fast witness 663 at K = 8 (67 over 596), fee bump +16, fallback 4,395 (below 5,825), saving of 240 over lab-v0, 4 fallback inputs with a shared proof 6,654, view key 16,433 at 1,024 anchors, proof size formula `3642 + 704n` fits five measured sizes (n = 1, 2, 4, 8, 16). |
 
 ### `Unlink.lean` is small
 
@@ -29,8 +29,8 @@ The hashes bind the target address. This is a second-preimage condition, not glo
 
 - `TreeHash.Binds h t` (`Merkle.lean`): no other input hashes to a leaf or node digest of the honest
   tree `t`, and no leaf digest equals a node digest. One side of every equation is an honest value.
-- `Prims.Binds P d` (`Scheme.lean`): `TreeHash.Binds` for the option tree of `d`, no other `(x, y)`
-  gives the fallback leaf of `d`, and no other (salt, option root, fallback leaf) gives its
+- `Prims.Binds P d` (`Scheme.lean`): `TreeHash.Binds` for the option tree of `d`, no other `y` gives the fallback
+  leaf of `d`, and no other (salt, option root, fallback leaf) gives its
   destination.
 
 The paper calls the failure of this hypothesis the event `Bad` and bounds its probability. Lean
