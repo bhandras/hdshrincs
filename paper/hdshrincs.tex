@@ -205,7 +205,7 @@ $G_k(s)=\mathrm{HMAC\text{-}SHA512}(k,s)$. The wallet seed is the first 32 bytes
 the key $k=\texttt{"HD-SHRINCS seed"}$. BIP32 computes $G_{k'}(s)$ with
 $k'=\texttt{"Bitcoin seed"}$ at the same place, so one set of words can back a BIP32 wallet and
 this one. The two outputs are independent when HMAC-SHA512 under two
-distinct public keys is modelled as two independent random functions of $s$. The words restore
+distinct public keys is modelled as two independent random functions of $s$. The words, original parameters and any passphrase restore
 the view key and every address. They do not restore the signing state, so the rule above applies
 to a wallet restored from words.
 
@@ -215,6 +215,13 @@ A wallet scheme is $(\mathsf{Gen},\mathsf{Addr},\mathsf{Spend},\mathsf{Verify})$
 $\mathsf{Gen}\to(\mathit{sk},\V)$, $\mathsf{Addr}(\V,i)\to D_i$,
 $\mathsf{Spend}(\mathit{sk},i,m,\mathit{path})\to w$ and $\mathsf{Verify}(D,m,w)\to\{0,1\}$.
 The signer is stateful and honest about state. A leaf signs once.
+
+\paragraph{Sampling convention.} After replacing the PRF by a random function, we require
+uniform ordered sampling without replacement for the $K$ picks and independent uniform
+selection of the fallback index in hash-only mode. These draws use separate input domains.
+The prototype reduces 64-bit draws modulo $N$ or $M$ and skips repeated picks.
+This gives the required distributions for power-of-two pool sizes. For other sizes the
+unlinkability bounds require an unbiased sampler or an additional statistical distance term.
 
 \paragraph{Rule A (allocation).} At the first fast spend of address $i$ the signer chooses its
 anchor as a function of three things only: the \emph{set} of pick indices of $i$, the set of
@@ -556,9 +563,9 @@ address; each fee bump adds 16 bytes. Rows 3 and 4 are earlier prototypes from t
 
 \paragraph{Pool utilisation.} With $K$ uniform picks and no knowledge of future spends, the fraction
 $u$ of used anchors follows $du/d\alpha = 1-u^K$ in the load $\alpha$ (spends per anchor). Simulation
-at $N=1024$, $K=8$: 0.04\% of spends fall back at 50\% pool use, 1.7\% at 80\%, 4.0\% at 90\%. A wallet
-that plans a matching over its known unspent outputs falls back 0.003\% of the time at 80\%. The expected
-witness at 80\% use without planning is about 730 bytes.
+at $N=1024$, $K=8$ gives cumulative fallback rates of 0.044\%, 1.689\% and 3.976\%
+at loads $\alpha=0.5,0.8,0.9$ respectively. At load 0.8 the mean native witness size
+for first spends without planning is about $663+0.01689(4395-663)\approx726$ bytes.
 
 \paragraph{Bitcoin weight.} Witness bytes cost one weight unit each. For a one-input transaction the
 input costs about 57.5 vB with a Taproot key spend, 191 vB with plain SHRINCS, 208 vB with the fast
@@ -1078,12 +1085,12 @@ prototype uses 16 bytes.
 \section{Limitations and open problems}\label{sec:limits}
 \begin{itemize}[nosep]
 \item \textbf{Fallback assumptions.} A break of the proof system, or of Assumptions~\ref{as:ow} or
-\ref{as:spr}, lets anyone spend any destination, used or not. A hash-only alternative is a pooled
-SLH-DSA key as the fallback: 5.8~KB and linkable once its pool is spent.
+\ref{as:spr}, lets anyone spend any destination, used or not. The hash-only variant in Section~\ref{sec:ho} uses a pool of stateless keys.
+Fallback spends that reveal the same key are linkable even before the pool of anchors is exhausted.
 \item \textbf{Assumption~\ref{as:hprf}} needs cryptanalytic attention or the standard-direction
 relation at about 616 more proof bytes.
 \item \textbf{Hash-only mode.} Theorems~\ref{thm:uf-ho} and~\ref{thm:unl-ho} are paper proofs with
-a Lean case split, refereed once (Section~\ref{sec:method}). Unlinkability holds up to the
+a Lean case split and several rounds of model review (Section~\ref{sec:method}). Unlinkability holds up to the
 stateless key by design. The signed-message hash is 32 bytes, so the collision term is at the 128-bit level.
 \item \textbf{Anchor parameters.} The $w=256$ set is a size experiment. Its verification cost and
 its concrete security were not analysed here beyond the counts in Section~\ref{sec:eval}.
@@ -1108,8 +1115,10 @@ spend.
 \item \textbf{Restore.} The prototype disables the fast path after a restore from seed. It does not
 implement the new pool.
 \item \textbf{Consensus.} The native format needs a new output type with two verifiers. The P2MR
-encoding of Section~\ref{sec:p2mr} needs two opcodes that do not exist and a way past the 520-byte
-stack element limit. The theorems are stated for the native format only.
+variants require a SHRINCS verification opcode and a way past the 520-byte
+stack element limit. Only the proof leaf requires a second opcode. Sections~\ref{sec:ho}
+and~\ref{sec:qrom} cover hash-only P2MR. For P2MR with a proof leaf we establish
+script binding and leave both wallet theorems open.
 \item \textbf{View key leak.} As with BIP32, the holder of $\V$ sees the whole account.
 \end{itemize}
 
@@ -1129,8 +1138,7 @@ not refereed at all. Section~\ref{sec:ho} had one referee pass by the same model
 hash term of Theorem~\ref{thm:uf-ho} missed a collision on the signed-message hash, that the
 signing limit of the stateless key was not a hypothesis, two false steps in the proof of
 Theorem~\ref{thm:unl-ho} (seed collisions, and equality of scripts of different types), and that
-the Lean conclusion was not tied to the submitted witness. This version contains the repairs; they
-were not refereed again. The referee saw the earlier leaf, with the blind in the unused root
+the Lean conclusion was not tied to the submitted witness. The referee saw the earlier leaf, with the blind in the unused root
 slot. The move to a constant slot (Remark~\ref{rem:slot}) and the changes it made to the
 statements and proofs came after that pass. The search described in Remark~\ref{rem:slot} follows
 the referee's description and was checked on the prototype for the stateful verifier only. A

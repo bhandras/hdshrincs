@@ -436,7 +436,7 @@ compatible.
 Source: `hdshrincs/hashonly.py`, `hdshrincs/stateless.py`. Tests: `tests/test_hashonly.py`. Example:
 `examples/06_hash_only.py`.
 
-The same P2MR addresses as above. The fallback leaf is a SHRINCS key instead of the proof leaf. Only
+The same P2MR tree layout as above uses a SHRINCS fallback key. This changes the root and address. Only
 `OP_CHECKSHRINCS` (`0xBB`, HYPOTHETICAL) is needed. No proof, no AES, no `OP_CHECKHDPROOF`. The
 verifier is `p2mr.verify`, which now also accepts the stateless signature kind. Option leaves,
 tree, hashing, `signed_msg` and the fast witness are as in "P2MR encoding (lab-v1)".

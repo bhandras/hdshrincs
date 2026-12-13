@@ -1,0 +1,95 @@
+# Which claims have proofs?
+
+The [paper](../paper/hdshrincs.pdf) asks two questions about **one wallet** in a random-oracle model.
+
+- **W-UF (unforgeability).** Can someone who knows the view key and can request spends produce an accepted witness for a fresh address-index and message pair?
+- **W-UNL (unlinkability).** Without the view key, can an observer distinguish one wallet from separate wallets for each address, given the information the ideal game deliberately shares?
+
+The games allow adaptive queries. The signer follows the allocation rule and never reuses a one-time key.
+The quantum model allows superposition queries to the public hashes. Wallet requests and replies remain classical.
+
+## Coverage by variant
+
+| Variant | Classical paper arguments | Quantum paper arguments | Lean |
+|---|---|---|---|
+| Hash-only P2MR (README) | W-UF and W-UNL up to shared fallback keys | Both, with the same leakage | Script binding and four W-UF cases |
+| Native, single proof | W-UF and W-UNL | Open | Merkle binding and two W-UF cases |
+| P2MR with proof fallback | Both open for this encoding | Open | Script binding only |
+| Native, shared proof across inputs | Single-input theorems do not cover the batch | Open | Size arithmetic (see [Lean inventory](../lean/README.md) for additional lemmas) |
+
+The paper gives conditional arguments. No independent human cryptographic review has been reported.
+The [Lean inventory](../lean/README.md) lists the exact statements and hypotheses.
+The [TeX source](../paper/hdshrincs.tex) uses stable labels such as `thm:uf-ho` for the results below.
+
+## How to read the proofs
+
+### 1. Start with the verifier
+
+For hash-only P2MR, read *Security of the hash-only mode* (`thm:uf-ho`).
+First rule out duplicate scripts across addresses and collisions involving leaf, branch or
+signed-message hashes. Then an accepted path opens a committed script. The verifier dispatches
+on signature type, so the proof must cover **four** cases, even though a wallet normally uses two.
+
+| Opened leaf | Stateful signature | Stateless signature |
+|---|---|---|
+| Option | Fresh anchor signature | Disabled slot |
+| Fallback | Disabled slot | Fresh stateless signature |
+
+[HashOnly.lean](../lean/HdShrincs/HashOnly.lean) checks this split for the submitted witness,
+assuming tree binding, signed-message binding, script separation and freshness.
+The paper justifies the probabilities and the reductions to the underlying assumptions.
+The stateless signature assumption limits signing to 2⁴⁰ requests per stateless key.
+
+The native argument (`thm:uf`) has a different verifier.
+[Scheme.lean](../lean/HdShrincs/Scheme.lean) proves binding and existence of a fresh
+signature or proof. The paper then uses simulation and extraction for the proof case.
+The P2MR proof variant needs its own argument for the actual scripts and signed context.
+
+### 2. Check what the privacy comparison preserves
+
+Read *Security model*, the position lemma (`lem:pos`), then `thm:unl-ho` and `thm:unl-q`.
+The ideal wallets share an allocation scheduler so that refusals remain visible.
+In hash-only mode they also share the stateless keys. A fallback reveals the key used.
+Amounts, timing, transaction structure, address reuse and the choice of path remain visible.
+
+The proof replaces secret derivations with random functions, then hides unopened leaves
+behind independent digests. Only then can it treat the first revealed position as uniform.
+Rule A lets the signer use the set of candidate indices, occupied indices and fresh randomness.
+A choice based on position or key contents falls outside that argument.
+
+[Unlink.lean](../lean/HdShrincs/Unlink.lean) checks a projection identity for a fixed,
+injective assignment. The adaptive argument, joint conditioning needed for the position lemma, oracle replacements,
+probability bounds and quantum analysis remain on paper.
+
+### 3. Check the model against the code
+
+- **Sampling.** After the PRF replacement, the privacy argument assumes uniformly ordered
+  distinct picks and uniform fallback indices. [View.picks](../hdshrincs/pool.py) and
+  [View.key_index](../hdshrincs/hashonly.py) reduce 64-bit draws modulo `N` and `M`.
+  The README's 64 and 4 divide 2⁶⁴. For a modulus of 3, one residue has one more preimage
+  than the others. Applying the same bounds to arbitrary sizes needs an explicit bias
+  term or unbiased sampling. Changing the sampler can change derived addresses.
+- **State.** The signer keeps assignments and counters in memory. The proofs assume correct
+  state across signatures. They do not establish crash safety or protection against rollback.
+- **Primitives.** The signatures are simplified models. The proof variants also assume
+  properties of the proof system and a nonstandard use of AES with a hidden input.
+  Neither a Lean build nor successful examples establish these assumptions.
+- **Implementation.** No refinement proof connects the Python and C implementations to
+  Lean. For instance, the native node hash includes an index in Python and only a height
+  tag alongside the salt and children in Lean.
+
+## Open work
+
+1. Give both wallet arguments for P2MR with a proof leaf, or restrict claims to the
+   existing games. Address shared proofs separately, including what a batch reveals.
+2. Formalize the adaptive privacy argument and the probability estimates if stronger
+   machine-checked assurance is needed. The quantum bounds currently rely on paper arguments.
+3. Justify the concrete primitive assumptions and sampling choices. The proof engine's
+   constraint tests and the honest prover's rejection of invalid input leave a separate
+   question about verification against arbitrary provers.
+4. Distinguish the pool limit from a general lower bound. [Budget.lean](../lean/HdShrincs/Budget.lean)
+   proves the pigeonhole result for this allocation. The claim that all comparable hash-only
+   designs need a growing view key remains a heuristic.
+
+The paper's *Method* section and [research archive](research/NOTES.md) document earlier
+model reviews, corrections and remaining review limits.
