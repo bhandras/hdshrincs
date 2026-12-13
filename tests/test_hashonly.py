@@ -90,7 +90,7 @@ class Stateless(unittest.TestCase):
 class HashOnly(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.cold = ho.Signer(SEED, n=16, k=8, depth=3, m=4)
+        cls.cold = ho.Signer(SEED, n=16, k=8, depth=3, m=4, create=True)
         cls.view = ho.View.decode(cls.cold.view.encode())
         # two addresses on the same stateless key, one on another
         by_key = {}
@@ -192,7 +192,7 @@ class HashOnly(unittest.TestCase):
             lost.spend(self.c, txc(self.view, self.c))
         self.assertTrue(ho.verify(self.view.script_pubkey(self.c), txc(self.view, self.c),
                                   self.st[self.c]))
-        small = ho.Signer(SEED, n=8, k=8, depth=1, m=1)
+        small = ho.Signer(SEED, n=8, k=8, depth=1, m=1, create=True)
         for i in range(8):
             small.spend(i, txc(small.view, i))
         with self.assertRaises(LookupError):
@@ -209,7 +209,7 @@ class HashOnly(unittest.TestCase):
         self.assertTrue(self.view.address(0).startswith("bcrt1z"))
 
     def test_w256_fast_spend(self):
-        cold = ho.Signer(SEED, n=16, k=8, depth=1, m=1, wots=pool.W256)
+        cold = ho.Signer(SEED, n=16, k=8, depth=1, m=1, wots=pool.W256, create=True)
         st = cold.spend(0, txc(cold.view, 0))
         self.assertEqual(p2mr.witness_size(st), 497)
         self.assertTrue(ho.verify(cold.view.script_pubkey(0), txc(cold.view, 0), st))

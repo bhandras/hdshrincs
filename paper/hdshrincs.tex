@@ -1123,7 +1123,9 @@ root. SHRINCS's own proof is in progress.
 public $y$ against the circuit's constraints, and none survives. That checks the constraint system.
 The tests still never exercise the proof verifier against a prover that skips its own consistency
 check.
-\item \textbf{State.} Durable anchor state is required before signing. A leaked anchor secret plus
+\item \textbf{State.} Durable anchor state is required before signing. The prototype writes an
+authenticated record before each signature (\texttt{state.py}); a plain file does not resist
+rollback, and the hook for a monotonic counter has no hardware behind it. A leaked anchor secret plus
 the view key endangers the $K/N$ fraction of addresses that committed to that anchor.
 \item \textbf{Scope of the theorems.} One wallet, random-oracle model. The native format has
 theorems for a classical adversary only. The hash-only mode also has them for a quantum adversary

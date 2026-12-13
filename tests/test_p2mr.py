@@ -29,7 +29,7 @@ def txc(view, i, tag=b"tx", outputs=1):
 
 class Fast(unittest.TestCase):
     def test_fast_spend_and_size(self):
-        s = pool.Signer(SEED, account=1)
+        s = pool.Signer(SEED, account=1, create=True)
         spk = p2mr.script_pubkey(s.view, 7)
         st = p2mr.spend(s, 7, txc(s.view, 7))
         self.assertTrue(p2mr.verify(spk, txc(s.view, 7), st))
@@ -42,7 +42,7 @@ class Fast(unittest.TestCase):
         self.assertEqual(st2[1], st[1])           # same anchor, same leaf
 
     def test_address_shape(self):
-        s = pool.Signer(SEED, account=1)
+        s = pool.Signer(SEED, account=1, create=True)
         spk = p2mr.script_pubkey(s.view, 3)
         self.assertEqual(spk[:2], b"\x52\x20")
         self.assertEqual(spk[2:], p2mr.root(s.view, 3))
@@ -51,7 +51,7 @@ class Fast(unittest.TestCase):
         self.assertEqual(btc.segwit_decode("bcrt", addr), (2, spk[2:]))
 
     def test_rejections(self):
-        s = pool.Signer(SEED, account=2)
+        s = pool.Signer(SEED, account=2, create=True)
         spk, c = p2mr.script_pubkey(s.view, 3), txc(s.view, 3)
         st = p2mr.spend(s, 3, c)
         self.assertTrue(p2mr.verify(spk, c, st))
@@ -87,7 +87,7 @@ class Fast(unittest.TestCase):
         c = btc.TxContext(tx.tx, 0, (btc.TxOut(100_000, spk),))
         self.assertFalse(p2mr.verify(spk, c, [b"", script, bytes([0xC1]) + other]))
         # Right length and ends, an undefined flag or wrong template bytes.
-        s = pool.Signer(SEED, account=2)
+        s = pool.Signer(SEED, account=2, create=True)
         st = p2mr.spend(s, 1, txc(s.view, 1))
         for bad in (st[1][:19] + b"\x03" + st[1][20:], b"\x31" + st[1][1:]):
             leaf = p2mr.leaf_hash(bad, p2mr.MUX_LEAF)
@@ -108,7 +108,7 @@ class Fast(unittest.TestCase):
         self.assertEqual(found, set(list(mine)[:10]))
 
     def test_privacy_no_shared_window(self):
-        s = pool.Signer(SEED, account=5)
+        s = pool.Signer(SEED, account=5, create=True)
         wits = []
         for i in range(12):
             c = txc(s.view, i, b"tx%d" % i)
@@ -138,7 +138,7 @@ class Checksigmux(unittest.TestCase):
     """The CHECKSIGMUX rules that the key leaves follow."""
     @classmethod
     def setUpClass(cls):
-        cls.s = pool.Signer(SEED, n=64, k=8, depth=3, account=11)
+        cls.s = pool.Signer(SEED, n=64, k=8, depth=3, account=11, create=True)
 
     # The address commits to F (pool.F), and the proof engine and its SHA-256
     # stand-in give different F, so the values that depend on it are pinned for
@@ -154,7 +154,7 @@ class Checksigmux(unittest.TestCase):
 
     def test_vector(self):
         # Pinned: address, leaf hash, BIP 342 message and the whole witness.
-        s = pool.Signer(SEED, n=16, k=8, depth=3, account=20)
+        s = pool.Signer(SEED, n=16, k=8, depth=3, account=20, create=True)
         c = txc(s.view, 7)
         self.assertEqual(s.free(7)[0], 12)
         st = p2mr.spend(s, 7, c, anchor=12)
@@ -238,7 +238,7 @@ class Checksigmux(unittest.TestCase):
 
 class Wots256(unittest.TestCase):
     def test_fast_spend_is_497_bytes(self):
-        cold = pool.Signer(SEED, n=16, k=8, depth=1, wots=pool.W256)
+        cold = pool.Signer(SEED, n=16, k=8, depth=1, wots=pool.W256, create=True)
         spk, c = p2mr.script_pubkey(cold.view, 0), txc(cold.view, 0)
         st = p2mr.spend(cold, 0, c)
         self.assertEqual([len(x) for x in st], [293, 69, 129])
@@ -336,7 +336,7 @@ class FallbackPlumbing(unittest.TestCase):
         pool.zk = None
 
     def test_proof_leaf_message(self):
-        s = pool.Signer(SEED, n=8, k=8, depth=1, account=12)
+        s = pool.Signer(SEED, n=8, k=8, depth=1, account=12, create=True)
         spk, c = p2mr.script_pubkey(s.view, 2), txc(s.view, 2)
         st = p2mr.spend_fallback(s, 2, c)
         self.assertEqual(st[2][0], 0xC1)            # leaf version 0xC0
@@ -348,7 +348,7 @@ class FallbackPlumbing(unittest.TestCase):
 @NEEDS_ZK
 class Fallback(unittest.TestCase):
     def test_fallback_spend(self):
-        s = pool.Signer(SEED, account=7)
+        s = pool.Signer(SEED, account=7, create=True)
         spk, c = p2mr.script_pubkey(s.view, 2), txc(s.view, 2)
         st = p2mr.spend_fallback(s, 2, c)
         self.assertTrue(p2mr.verify(spk, c, st))
@@ -358,7 +358,7 @@ class Fallback(unittest.TestCase):
         self.assertEqual(p2mr.witness_size(st), 4419)
 
     def test_fallback_rejections(self):
-        s = pool.Signer(SEED, account=8)
+        s = pool.Signer(SEED, account=8, create=True)
         spk, c = p2mr.script_pubkey(s.view, 2), txc(s.view, 2)
         proof, script, control = p2mr.spend_fallback(s, 2, c)
         self.assertFalse(p2mr.verify(spk, txc(s.view, 2, b"other"), [proof, script, control]))
@@ -382,7 +382,7 @@ class Fallback(unittest.TestCase):
 
     def test_fallback_bound_to_message(self):
         # A fallback proof cannot be replayed on another transaction.
-        s = pool.Signer(SEED, account=10)
+        s = pool.Signer(SEED, account=10, create=True)
         st = p2mr.spend_fallback(s, 1, txc(s.view, 1))
         self.assertFalse(p2mr.verify(p2mr.script_pubkey(s.view, 1), txc(s.view, 1, b"tx2"), st))
 

@@ -33,9 +33,9 @@ flowchart TD
 ```
 
 The signer waits for a spend before assigning an anchor. It chooses uniformly among
-the candidates still free and remembers the assignment. Later signatures for the same
-address use the next leaf of that anchor. With depth three, the four serialized
-witnesses are 753, 769, 785 and 785 bytes. The fifth fast attempt raises
+the candidates still free and records the assignment before it signs. Later signatures
+for the same address use the next leaf of that anchor. With depth three, the four
+serialized witnesses are 753, 769, 785 and 785 bytes. The fifth fast attempt raises
 `RuntimeError` because that anchor is exhausted.
 
 For a new address with no free candidate the signer raises `LookupError`. Both cases

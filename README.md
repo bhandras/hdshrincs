@@ -49,10 +49,10 @@ the stateless keys and signature use the SHRINCS reference code, which is slow i
 from hashlib import sha256
 from hdshrincs import bitcoin as btc, hashonly as hd, p2mr
 
-# Initialize the signer and export the view key.
+# Initialize the signer and export the view key. create=True starts a new wallet.
 seed = sha256(b"public demo seed").digest()
 params = dict(n=64, k=8, depth=3, m=4)
-signer = hd.Signer(seed, **params)
+signer = hd.Signer(seed, create=True, **params)
 view_key = signer.view.encode()
 
 # Derive an address and its output script using only the view key.
@@ -84,9 +84,11 @@ assert hd.verify(output, txc, witness)
 print(p2mr.witness_size(witness))  # 5886
 ```
 
-The prototype stores signing state in memory. Recreating the signer from the seed
-without `restored=True` risks reusing a one-time key. The [restore example](examples/07_bip39_restore.py)
-shows why this matters.
+The signer records each one-time key before it signs. With `create=True` and no store, as here,
+the record lives in memory. A wallet passes `store=state.FileStore(path)` and sets `create=True`
+only on its first run. Without its record a signer has only the fallback, and recreating one from
+the seed with `create=True` risks reusing one-time keys. The
+[restore example](examples/07_bip39_restore.py) shows why this matters.
 
 Run the full example to see which fallback spends a chain observer can link.
 

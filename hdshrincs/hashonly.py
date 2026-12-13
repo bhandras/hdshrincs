@@ -74,12 +74,15 @@ class View:
 
 
 class Signer:
-    """Cold side: a pool signer for the fast path plus M stateless keys."""
+    """Cold side: a pool signer for the fast path plus M stateless keys.
+    `store`, `counter` and `create` are the pool signer's (see pool.Signer):
+    the fast path's state. The stateless keys need none."""
     def __init__(self, seed, n=64, k=8, depth=3, m=4, account=0, restored=False,
-                 wots=pool.W16):
+                 wots=pool.W16, store=None, counter=None, create=False):
         if not 1 <= m < 2**16:
             raise ValueError("bad parameters")
-        self.pool = pool.Signer(seed, n, k, depth, account, restored, wots)
+        self.pool = pool.Signer(seed, n, k, depth, account, restored, wots, store, counter,
+                                create)
         base = self.pool.view
         secret = self.pool._m
         self._keys = [

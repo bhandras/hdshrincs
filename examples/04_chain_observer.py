@@ -53,8 +53,8 @@ def report(label, best, example):
 
 def main():
     params = dict(n=64, k=8, depth=3)
-    a = pool.Signer(seed(b"example-04 wallet A"), **params)
-    b = pool.Signer(seed(b"example-04 wallet B"), **params)
+    a = pool.Signer(seed(b"example-04 wallet A"), **params, create=True)
+    b = pool.Signer(seed(b"example-04 wallet B"), **params, create=True)
     spends_a, spends_b = spend_many(a, 12), spend_many(b, 12)
     win_a = [windows(w) for _, w in spends_a]
     win_b = [windows(w) for _, w in spends_b]
@@ -67,7 +67,7 @@ def main():
     report("max across A and B  ", *max_overlap(win_a, win_b))
 
     print("\nrevealed leaf position j (byte 1 of a fast witness), 256-anchor wallet")
-    big = pool.Signer(seed(b"example-04 big"), n=256, k=8, depth=3)
+    big = pool.Signer(seed(b"example-04 big"), n=256, k=8, depth=3, create=True)
     counts, done = collections.Counter(), 0
     for i in range(200):
         try:

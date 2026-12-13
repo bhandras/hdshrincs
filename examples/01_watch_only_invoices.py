@@ -17,7 +17,7 @@ def seed(label):
 
 def main():
     # Setup, done once on the owner's cold device. Only the encoded view leaves it.
-    cold = pool.Signer(seed(b"example-01 merchant"), n=64, k=8, depth=3)
+    cold = pool.Signer(seed(b"example-01 merchant"), n=64, k=8, depth=3, create=True)
     exported = cold.view.encode()
     del cold
 

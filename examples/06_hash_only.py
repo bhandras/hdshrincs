@@ -63,7 +63,7 @@ def pick_addresses(view):
 
 
 def main():
-    cold = ho.Signer(SEED, **PARAMS)
+    cold = ho.Signer(SEED, **PARAMS, create=True)
     view = ho.View.decode(cold.view.encode())       # what a watch-only party holds
     n, m = len(view.base.anchors), len(view.stateless)
     print(f"view key: {len(cold.view.encode())} bytes = 37 + 16 x ({n} anchors + {m} stateless keys)")
@@ -114,7 +114,7 @@ def main():
     print(f"    fast script key bytes {stack[1][20:52].hex()[:16]}... "
           f"not in any fallback: {all(stack[1][20:52] != s[1][20:52] for s in spends.values())}")
 
-    w256 = ho.Signer(SEED, n=16, k=8, depth=1, m=1, wots=pool.W256)
+    w256 = ho.Signer(SEED, n=16, k=8, depth=1, m=1, wots=pool.W256, create=True)
     probe = tx_digest(w256.view, 0)
     fast256 = w256.spend(0, probe)
     assert ho.verify(w256.view.script_pubkey(0), probe, fast256)

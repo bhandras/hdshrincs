@@ -49,7 +49,7 @@ def fallback_size(signer):
 
 
 def main():
-    signer = pool.Signer(hashlib.sha256(b"example-02").digest(), n=64, k=8, depth=3)
+    signer = pool.Signer(hashlib.sha256(b"example-02").digest(), n=64, k=8, depth=3, create=True)
     view = signer.view
     coin = hashlib.sha256(b"fake regtest funding tx").digest()
     spent = btc.TxOut(FUNDED, btc.script_pubkey(view.address(0)))
@@ -83,7 +83,7 @@ def main():
     # Second anchor parameter set (w = 256, not a SHRINCS signature): a real
     # spend from a small pool, verified.
     s256 = pool.Signer(hashlib.sha256(b"example-02").digest(), n=16, k=8, depth=1,
-                       wots=pool.W256)
+                       wots=pool.W256, create=True)
     dest256 = s256.view.address(0)
     tx256 = build(coin, s256.view.address(1), FUNDED - PAYMENT)
     sh256 = btc.sighash(tx256, 0, [btc.TxOut(FUNDED, btc.script_pubkey(dest256))])

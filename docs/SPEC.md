@@ -254,9 +254,72 @@ fallback inputs of one wallet.
 | An address with no free pick must use the fallback. | `spend` raises `LookupError`. |
 | After a restore from seed alone (`Signer(..., restored=True)`), the fast path is disabled. | Used leaves are not in the seed. Reusing a leaf is unsafe. Only `spend_fallback` and `spend_fallback_batch` work. |
 | A new pool after restore needs randomness that is not in the seed. | Generating a new pool is not implemented. A new account number from the same seed is safe only if it never signed on any device. |
-| A signer made from an old copy of the state is a restored signer. | Leaves used after the copy was taken are unknown to it. |
+| A signer made from an old copy of the state is a restored signer. | Leaves used after the copy was taken are unknown to it. A monotonic counter detects the old copy (section 9.1). |
 | One signing device per seed. | Two devices do not share state. |
-| State is in memory only. | A real signer must write state durably before signing. |
+| A leaf is recorded as used, durably, before any signing code runs (section 9.1). | A crash between signing and recording would let the next start sign with the same leaf. |
+
+### 9.1 Signing state
+
+Source: `hdshrincs/state.py`. Tests: `tests/test_state.py`.
+
+The SHRINCS draft requires its counter to be persisted before a signature is returned, and exhaustion
+to be recorded before the last leaf signs (bitcoin/bips#2407 at `7bfbd44`, `bip-XXXX.md`
+L2992-2998, and `bip-XXXX/docs/state.md`). HD-SHRINCS keeps more: the anchor of each address that has
+spent, and the next leaf of each anchor. `Signer(..., store=, counter=, create=)` keeps them in a
+`state.Ledger`.
+
+Record, rewritten whole on every reservation:
+
+```
+body = canonical JSON (sorted keys, no spaces) of
+       {"format": "hdshrincs-state/lab-v1", "pool": hex(pool_id), "seq": seq,
+        "assigned": [[address, anchor], ...], "next": [[anchor, leaf], ...]}
+record = body || "\n" || hex(HMAC-SHA256(mac_key, body)) || "\n"
+```
+
+| Field | Meaning |
+|---|---|
+| `pool_id` | `SHA-256("hdshrincs-state/pool" \|\| view.encode() \|\| [d] \|\| kind)`, `kind` the anchor set's kind byte, `0x00` for W16 and `0x02` for W256. A record of another pool is refused. |
+| `mac_key` | `prf(m, "state-mac")`. An edited record is refused. |
+| `seq` | 0 for a new wallet, +1 per write. |
+| `assigned` | Sorted pairs. Each address at most once, each anchor at most once, each anchor one of the address's picks. |
+| `next` | Sorted pairs, `1 <= leaf <= d + 1`. The next unused leaf; `d + 1` records an exhausted anchor. An anchor not listed has used no leaf. The anchors listed are exactly the assigned ones. |
+
+Fast spend, under the signer's lock and the store's exclusive lock (`FileStore`: `flock` on
+`path + ".lock"`):
+
+1. Read the record again. The one last read or written: go on, unless the counter is ahead of its
+   `seq`: another signer on the same counter wrote since, and the record was put back. A newer
+   valid record of this pool, written by another signer on the same store: adopt it, unless its
+   `seq` is below the counter. Missing, older, the same `seq` with other contents, or below the
+   counter: refuse, fast path off.
+2. Pick the anchor (Rule A, or the address's own) and its next leaf `q`. `q > d`: exhausted, refuse.
+3. Write the record with the address assigned and `next = q + 1`, then advance the counter to `seq`
+   if there is one. Only then sign with leaf `q`, still under both locks: no two signatures run at
+   once, as the draft requires (`bip-XXXX.md` L2991).
+4. A failed write, or one whose outcome is unknown, turns the fast path off for this signer
+   (`LookupError`). The store holds the old record or the new one; either is safe, because leaf `q`
+   has signed nothing. A leaf that was recorded stays used, whether or not a signature came out.
+
+Start:
+
+| Store | Result |
+|---|---|
+| `create=True`, empty store and new counter | New wallet. The first record (`seq = 0`) is written at once. |
+| `create=True`, store or counter already used | `StateError`: refuses to overwrite. |
+| Valid record of this pool, `seq` not below the counter | Fast path on. The counter catches up to `seq`. |
+| No record, a refused record, or `seq` below the counter | Fast path off: fallback only. |
+| No store, no `create` | No signing state: fallback only. |
+| No store, `create=True` | New wallet whose record lives in memory for the life of the object: tests and examples. |
+| `restored=True` | Fast path off, whatever the store holds. |
+
+`state.FileStore` writes a temporary file in the same directory, fsyncs it, renames it over the old
+record and fsyncs the directory (POSIX). Several signer processes may share one file: step 1 keeps
+them consistent. A plain file is not rollback-resistant: a copy restored from a backup while no
+signer runs passes authentication. `counter` is the hook for a monotonic counter outside the file (a TPM NV
+counter, a secure element), with `read()` and `advance(value)`. `MemoryCounter` and `MemoryStore` are
+for tests. `create=True` on a seed that has signed before starts every anchor at leaf 0 again: it is
+for a new wallet only.
 
 ## 10. Deviations from the SHRINCS draft
 
@@ -477,8 +540,10 @@ w = 256 set the first-use signature is 292 bytes and the P2MR fast witness is 49
 
 - Fast: `spend(signer, i, txc, anchor=None, hash_type=SIGHASH_ALL)`. An invalid `hash_type`, or
   `SIGHASH_SINGLE` without a matching output, raises `ValueError` before any anchor is taken. Then
-  `signer._take(i, anchor)` picks and records the anchor (same rule as `Signer.spend`, section 9).
-  Signature `= anchor.sign(key_sighash) || hash_type`. Stack `[signature, script, control]`.
+  `signer._sign_fast` picks the anchor (same rule as `Signer.spend`, section 9), records its next
+  leaf `q` as used, and only then signs `key_sighash` with it (`Anchor.sign_at`), all in one turn
+  of the state ledger (section 9.1). Signature `= sign_at(q, key_sighash) || hash_type`. Stack
+  `[signature, script, control]`.
 - Fallback: proof `= zk.prove([(x, y)], authority, context)` with the proof-leaf context above.
   Stack `[proof, script, control]`. Needs `./build.sh`.
 
@@ -716,6 +781,7 @@ pk_seed_m || root_m || zeros(16))`, unchanged. It prepends the stateful-root slo
 - 2026-12-13: P2MR key leaves are CHECKSIGMUX leaves and sign the BIP 342 message with a `hash_type`
   byte ("P2MR encoding"). P2MR addresses change. Witnesses grow by 2 bytes: 753 fast, 5,886
   hash-only fallback.
+- 2026-12-13: the signer records each leaf in a durable state before it signs (section 9.1).
 
 ## Changes from lab-v0
 

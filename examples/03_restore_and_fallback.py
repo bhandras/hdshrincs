@@ -21,7 +21,7 @@ def main():
         print("run ./build.sh first")
         return
 
-    wallet = pool.Signer(SEED, **PARAMS)
+    wallet = pool.Signer(SEED, **PARAMS, create=True)
     view = wallet.view
 
     coin0 = hashlib.sha256(b"fake funding 0").digest()

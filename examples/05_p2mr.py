@@ -44,7 +44,7 @@ def annotate(script):
 
 
 def main():
-    signer = pool.Signer(hashlib.sha256(b"example-05").digest(), n=64, k=8, depth=3)
+    signer = pool.Signer(hashlib.sha256(b"example-05").digest(), n=64, k=8, depth=3, create=True)
     view = signer.view
     print("three P2MR addresses from the view key")
     for i in range(3):
@@ -85,7 +85,7 @@ def main():
     # its option leaves carry a second hypothetical scheme flag. A small pool
     # keeps key generation fast.
     signer256 = pool.Signer(hashlib.sha256(b"example-05").digest(), n=16, k=8,
-                            depth=1, wots=pool.W256)
+                            depth=1, wots=pool.W256, create=True)
     view256 = signer256.view
     spk256 = p2mr.script_pubkey(view256, 0)
     spent256 = btc.TxOut(FUNDED, spk256)

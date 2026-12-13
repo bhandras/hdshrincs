@@ -28,7 +28,7 @@ def fields(wit):
 class Pool(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.cold = hd.Signer(SEED, n=64, k=8, depth=3)
+        cls.cold = hd.Signer(SEED, n=64, k=8, depth=3, create=True)
         cls.view = hd.View.decode(cls.cold.view.encode())
 
     def test_view_derives_without_signer(self):
@@ -37,14 +37,14 @@ class Pool(unittest.TestCase):
         self.assertEqual(len(addrs), 5000)
 
     def test_fast_spend_and_size(self):
-        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=1)
+        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=1, create=True)
         d = cold.view.address(7)
         w = cold.spend(7, b"tx")
         self.assertTrue(hd.verify(d, b"tx", w))
         self.assertEqual(len(w), 3 + 64 + 548 + 16 * 4)   # 679
 
     def test_rejects(self):
-        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=2)
+        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=2, create=True)
         d, w = cold.view.address(3), cold.spend(3, b"tx")
         self.assertFalse(hd.verify(d, b"other", w))
         self.assertFalse(hd.verify(cold.view.address(4), b"tx", w))
@@ -56,7 +56,7 @@ class Pool(unittest.TestCase):
         # A view holder knows every anchor root and blind, but no WOTS secret.
         # A signature from an anchor of its own fails under the honest root,
         # and its own root is not in the address.
-        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=3)
+        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=3, create=True)
         other = hd.Signer(bytes(32), n=64, k=8, depth=3)
         d = cold.view.address(9)
         salt, picks, blinds, leaves, _, fb = cold.view.parts(9)
@@ -68,7 +68,7 @@ class Pool(unittest.TestCase):
             self.assertFalse(hd.verify(d, b"tx", forged))
 
     def test_fee_bump_reuses_anchor(self):
-        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=4)
+        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=4, create=True)
         d = cold.view.address(1)
         w1 = cold.spend(1, b"tx")
         w2 = cold.spend(1, b"tx with higher fee")
@@ -76,7 +76,7 @@ class Pool(unittest.TestCase):
         self.assertEqual(len(w2), len(w1) + 16)
 
     def test_no_shared_field_across_spends(self):
-        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=5)
+        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=5, create=True)
         seen = []
         for i in range(24):
             w = cold.spend(i, b"tx%d" % i)
@@ -90,7 +90,7 @@ class Pool(unittest.TestCase):
         # A position-dependent rule ("first free") would push j away from 0.
         counts = collections.Counter()
         for account in range(20, 26):
-            cold = hd.Signer(SEED, n=64, k=8, depth=1, account=account)
+            cold = hd.Signer(SEED, n=64, k=8, depth=1, account=account, create=True)
             done = 0
             for i in range(200):
                 try:
@@ -106,7 +106,7 @@ class Pool(unittest.TestCase):
             self.assertLess(abs(counts[j] / total - 1 / 8), 0.08, counts)
 
     def test_fee_bump_keeps_its_anchor(self):
-        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=10)
+        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=10, create=True)
         roots = set()
         for n in range(4):
             msg = b"tx%d" % n
@@ -126,7 +126,7 @@ class Pool(unittest.TestCase):
                          hd.Signer(SEED, n=64, k=8, depth=3, account=11).view.encode())
 
     def test_exhaustion_falls_back(self):
-        cold = hd.Signer(SEED, n=8, k=8, depth=1, account=6)
+        cold = hd.Signer(SEED, n=8, k=8, depth=1, account=6, create=True)
         for i in range(8):
             cold.spend(i, b"tx")
         with self.assertRaises(LookupError):
@@ -206,7 +206,7 @@ class DraftAnchor(unittest.TestCase):
 class Fallback(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.cold = hd.Signer(SEED, n=8, k=8, depth=1, account=7)
+        cls.cold = hd.Signer(SEED, n=8, k=8, depth=1, account=7, create=True)
         cls.view = hd.View.decode(cls.cold.view.encode())
 
     def test_spend_and_size(self):
@@ -275,7 +275,7 @@ class Fallback(unittest.TestCase):
             self.assertEqual(len(proof), 3642 + 704 * n)
 
     def test_works_after_pool_is_empty_and_state_is_lost(self):
-        cold = hd.Signer(SEED, n=8, k=8, depth=1, account=8)
+        cold = hd.Signer(SEED, n=8, k=8, depth=1, account=8, create=True)
         for i in range(8):
             cold.spend(i, b"tx")
         with self.assertRaises(LookupError):
@@ -305,7 +305,7 @@ class Wots256(unittest.TestCase):
     """The second anchor parameter set: w = 256, 16 chains, target sum 2040."""
     @classmethod
     def setUpClass(cls):
-        cls.cold = hd.Signer(SEED, n=16, k=8, depth=3, wots=hd.W256)
+        cls.cold = hd.Signer(SEED, n=16, k=8, depth=3, wots=hd.W256, create=True)
         cls.view = hd.View.decode(cls.cold.view.encode())
 
     def test_sizes_and_fee_bump(self):
@@ -355,7 +355,7 @@ class Wots256(unittest.TestCase):
             return real_f(*args)
 
         for wots, label, want in ((hd.W16, b"F", 240), (hd.W256, b"F256", 2040)):
-            cold = hd.Signer(SEED, n=8, k=8, depth=1, wots=wots)
+            cold = hd.Signer(SEED, n=8, k=8, depth=1, wots=wots, create=True)
             w = cold.spend(0, b"tx")
             hd.h16, ref.F = counting, counting_f
             try:
@@ -374,7 +374,7 @@ class Wots256(unittest.TestCase):
 def sizes():
     print("\nsizes in bytes (witness only, no tx framing)")
     print("  plain SHRINCS first stateful spend: 596 (548 sig + 48 pk)")
-    cold = hd.Signer(SEED, n=8, k=8, depth=3, wots=hd.W256)
+    cold = hd.Signer(SEED, n=8, k=8, depth=3, wots=hd.W256, create=True)
     print(f"  pooled fast spend, k=8, w=256:      {len(cold.spend(0, b'tx'))}"
           " (16 chains; 2040 chain calls to verify against 240)")
     print("  plain SHRINCS stateless spend:      5825 (5777 sig + 48 pk)")
@@ -383,7 +383,7 @@ def sizes():
         print(f"  pooled fast spend, k={k:<5}        {3 + 64 + 548 + 16*(levels+1)}")
     if hd.zk:
         import time
-        cold = hd.Signer(SEED, n=8, k=8, depth=1, account=9)
+        cold = hd.Signer(SEED, n=8, k=8, depth=1, account=9, create=True)
         t0 = time.perf_counter(); w = cold.spend_fallback(0, b"tx")
         t1 = time.perf_counter(); ok = hd.verify_fallback(cold.view.address(0), b"tx", w)
         t2 = time.perf_counter()

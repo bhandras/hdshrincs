@@ -6,7 +6,8 @@ without validating its checksum.
 
 The seed and original wallet parameters recover the addresses. They cannot tell the signer
 which one-time keys have already signed. Even a signature that never reached the chain
-may have used a key. The prototype keeps this record only in memory.
+may have used a key. The signer keeps this record in its state store
+([state.py](../hdshrincs/state.py)), not in the words.
 
 ```
 words  --BIP39: PBKDF2-HMAC-SHA512, 2048 rounds-->         64-byte BIP39 seed
@@ -45,8 +46,8 @@ The old addresses keep working after a restore. Coins sent to them spend on the 
 
 | Do not | Why |
 |---|---|
-| Fast-spend from a restored wallet | The wallet does not know which one-time keys are used. A one-time key that signs two messages lets others forge with it. `restored=True` blocks this. Example 07, step 8, shows the reuse without the flag. |
-| Restore an old device image, file backup or VM snapshot and go on fast-spending | Old state is lost state, and nothing warns you. If the copy is older than the last signature, restore from the words with `restored=True`. |
+| Fast-spend from a restored wallet | The wallet does not know which one-time keys are used. A one-time key that signs two messages lets others forge with it. `restored=True` blocks this, and so does a signer that starts without its state record. Example 07, step 8, shows the reuse when a restore is started as a new wallet with `create=True`. |
+| Restore an old device image, file backup or VM snapshot and go on fast-spending | Old state is lost state. A plain state file does not notice: only a monotonic counter catches an old record, and the prototype has the hook for one but no hardware counter. If the copy is older than the last signature, restore from the words with `restored=True`. |
 | Sign on two devices made from the same words | They do not share state. One device signs. The others hold the view key only. |
 | Start a new pool from the same words | A new pool needs randomness that is not in the seed. This is the SHRINCS rule for lost state. A new account number is safe only if it never signed on any device, which a restore cannot check. New words are certain. |
 | Take the wallet seed from a BIP32 key (an xprv or a child key) | Then a broken elliptic-curve key leads to it. Take it from the BIP39 seed as above. |

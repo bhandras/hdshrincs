@@ -1,6 +1,6 @@
 """Pooled watch-only derivation for SHRINCS-style keys. Research model only.
 
-Synthetic fixtures. Not a Bitcoin verifier, no durable signer state. An
+Synthetic fixtures. Not a Bitcoin verifier. Signing state is in state.py. An
 anchor is a SHRINCS stateful key on its own, pk_seed || zeros(16) || root: an
 unbalanced tree (UXMSS) built, signed and verified with the SHRINCS reference
 code in vendor/shrincs.py. A second parameter set (w=256, 16 chains, target
@@ -27,6 +27,7 @@ import hashlib
 import hmac
 import secrets
 
+from . import state
 from .vendor import shrincs as ref
 
 try:
@@ -175,13 +176,18 @@ class Anchor:
         self.pkseed, self.depth = pkseed, depth
         self.root = ref.fxmss_node(self._sk_seed, 0, ref.FXMSS_HEIGHT, pkseed,
                                    ref.FXMSS_SHAPE_UNBALANCED, depth)
-        self.next = 0   # in-memory only. A real signer needs durable state.
+        self.next = 0   # for standalone use; a Signer keeps its counters in a state.Ledger
 
     def sign(self, msg, ctx=CTX):
+        """Standalone use: sign with the next leaf of this object's counter."""
         q = self.next
         if q > self.depth:
             raise RuntimeError("anchor exhausted")
         self.next += 1
+        return self.sign_at(q, msg, ctx)
+
+    def sign_at(self, q, msg, ctx=CTX):
+        """Sign with leaf q. The caller must have recorded leaf q as used."""
         return sign_stateful(msg, ctx, self._sk_seed, self._sk_prf, self.pkseed,
                              self.root, self.depth, q)
 
@@ -219,13 +225,18 @@ class LabAnchor:
         for j in range(depth - 1, -1, -1):
             rest = self.rest[j] = _node(pkseed, j, self.leaves[j], rest)
         self.root = rest
-        self.next = 0   # in-memory only. A real signer needs durable state.
+        self.next = 0   # for standalone use; a Signer keeps its counters in a state.Ledger
 
     def sign(self, msg):
+        """Standalone use: sign with the next leaf of this object's counter."""
         q = self.next
         if q > self.depth:
             raise RuntimeError("anchor exhausted")
         self.next += 1
+        return self.sign_at(q, msg)
+
+    def sign_at(self, q, msg):
+        """Sign with leaf q. The caller must have recorded leaf q as used."""
         r = prf(self.sk, b"r", bytes([q]), msg)[:16]
         auth = b"" if q == self.depth else self.rest[q + 1]
         auth += b"".join(self.leaves[j] for j in range(q - 1, -1, -1))
@@ -400,11 +411,20 @@ def verify_fallback(dest, msg, wit):
 
 
 class Signer:
-    """Cold side. In-memory state only."""
+    """Cold side. The fast path uses a leaf only after `state.Ledger` has
+    recorded it (see hdshrincs/state.py)."""
     def __init__(self, seed, n=64, k=8, depth=3, account=0, restored=False,
-                 wots=W16):
-        # restored: rebuilt from seed alone. Used leaves are unknown, so the
-        # fast path is disabled and only spend_fallback works.
+                 wots=W16, store=None, counter=None, create=False):
+        """`store` keeps the signing state (state.FileStore, or anything with
+        load, save and lock). `create=True` starts a new wallet in an empty
+        store. Without `create`, the store must hold this pool's record, or the
+        fast path is off. `counter` is an optional monotonic counter that
+        detects a rolled-back record. No store and `create=True`: a new wallet
+        whose state lives in memory for the life of this object, for tests and
+        examples. No store and no `create`: no signing state, fallback only.
+
+        restored: rebuilt from seed alone. Used leaves are unknown, so the
+        fast path is off and only the fallback works, whatever the store holds."""
         self.restored = restored
         if len(seed) != 32 or k & (k - 1) or not 1 <= k <= n or not 1 <= depth <= MAX_DEPTH:
             raise ValueError("bad parameters")
@@ -421,19 +441,39 @@ class Signer:
             self._anchors = [LabAnchor(prf(self._m, b"anchor", u32(a)), seeds[a], depth,
                                        wots) for a in range(n)]
         self.view = View(chain, fb_root, k, tuple(a.root for a in self._anchors), wots)
-        self._used = {}       # anchor index -> address index
-        self._assigned = {}   # address index -> anchor index
+        if restored or (store is None and not create):
+            store, create = state.MemoryStore(), False      # empty: fast path off
+        elif store is None:
+            store = state.MemoryStore()                     # new wallet, in memory
+        self._ledger = state.Ledger(store, prf(self._m, b"state-mac"),
+                                    state.pool_id(self.view, depth), n, depth,
+                                    self.view.picks, create, counter)
+        if restored:
+            self._ledger.error = ("restored from seed, the signing state is lost: "
+                                  "use the fallback path")
+
+    def anchor_of(self, i):
+        """The anchor address i has spent with, or None."""
+        return self._ledger.assigned.get(i)
+
+    def next_leaf(self, a):
+        """The next unused leaf of anchor a, as recorded. depth + 1: exhausted."""
+        return self._ledger.next.get(a, 0)
 
     def free(self, i):
         """Anchors address i may still open."""
-        if self.restored:
+        if self._ledger.error:
             return []
-        if i in self._assigned:
-            return [self._assigned[i]]
-        return [a for a in self.view.picks(i) if a not in self._used]
+        mine, taken = self._ledger.lookup(i)
+        if mine is not None:
+            return [mine]
+        return [a for a in self.view.picks(i) if a not in taken]
 
-    def _take(self, i, anchor=None):
-        """Allocate an anchor to address i and record it. Returns (j, anchor).
+    def _sign_fast(self, i, anchor, message):
+        """The fast path's only way to sign. Picks the anchor, records the leaf
+        in the ledger, then signs `message(j)` with it, j the anchor's position
+        among the picks, all in one turn of the ledger (state.Ledger.sign_with).
+        Returns (j, anchor, signature).
 
         An address keeps its anchor for fee bumps. A new address takes a
         uniformly random free pick. The choice must not depend on the leaf
@@ -441,30 +481,31 @@ class Signer:
         in a fresh wallet and away from 0 in a used one, which leaks how
         full the pool is. A wallet may pass `anchor` to follow its own plan,
         as long as that plan looks at anchors and never at positions.
-        Raises LookupError when the address has no free anchor.
+        Raises LookupError when the address has no free anchor or the state
+        cannot be used or written, RuntimeError when its anchor is exhausted.
         """
-        free = self.free(i)
-        if anchor is None:
-            if self.restored:
-                raise LookupError("restored from seed, the signing state is lost: "
-                                  "use the fallback path")
-            if not free:
-                raise LookupError("no free anchor, use the fallback path")
-            anchor = free[secrets.randbelow(len(free))]
-        elif anchor not in free:
-            raise ValueError("anchor not available to this address")
-        j = self.view.picks(i).index(anchor)
-        self._used[anchor] = i
-        self._assigned[i] = anchor
-        return j, anchor
+        picks = self.view.picks(i)
+
+        def choose(mine, taken):
+            free = [mine] if mine is not None else [a for a in picks if a not in taken]
+            if anchor is None:
+                if not free:
+                    raise LookupError("no free anchor, use the fallback path")
+                return free[secrets.randbelow(len(free))]
+            if anchor not in free:
+                raise ValueError("anchor not available to this address")
+            return anchor
+
+        a, _, sig = self._ledger.sign_with(
+            i, choose, lambda a, q: self._anchors[a].sign_at(q, message(picks.index(a))))
+        return picks.index(a), a, sig
 
     def spend(self, i, msg, anchor=None):
         """Fast spend. Raises LookupError when the address has no free anchor."""
-        j, anchor = self._take(i, anchor)
         salt, picks, blinds, leaves, _, fb_leaf = self.view.parts(i)
         dest = _dest(salt, _fold(salt, leaves), fb_leaf)
-        key = self._anchors[anchor]
-        sig = key.sign(dest + msg)
+        j, a, sig = self._sign_fast(i, anchor, lambda j: dest + msg)
+        key = self._anchors[a]
         levels = len(picks).bit_length() - 1
         return (FAST + bytes([j, levels]) + salt + key.pkseed + blinds[j] + key.root +
                 sig + _siblings(salt, leaves, j) + fb_leaf)

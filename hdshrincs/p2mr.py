@@ -199,15 +199,16 @@ def _fallback_context(leaf, txc):
 
 def spend(signer, i, txc, anchor=None, fb=None, hash_type=btc.SIGHASH_ALL):
     """Fast path. Returns the witness stack [signature, script, control] for
-    input txc.index of txc.tx. Uses the signer's allocation rule and state
-    (Signer._take)."""
+    input txc.index of txc.tx. Uses the signer's allocation rule and records
+    the leaf before signing (Signer._sign_fast)."""
     if hash_type not in btc.HASH_TYPES or hash_type == btc.SIGHASH_DEFAULT:
         raise ValueError("CHECKSIGMUX requires an explicit, valid hash_type")
     btc.sig_msg(txc, hash_type, 1)          # fail before taking an anchor
-    j, a = signer._take(i, anchor)
     options, hashes, _, fb_hash, _ = _tree(signer.view, i, fb)
+    flag = flag_of(signer.view)
+    j, _, sig = signer._sign_fast(i, anchor,
+                                  lambda j: key_sighash(txc, hashes[j], flag, hash_type))
     _, path = merkle(hashes, j)
-    sig = signer._anchors[a].sign(key_sighash(txc, hashes[j], flag_of(signer.view), hash_type))
     return [sig + bytes([hash_type]), options[j], _control(MUX_LEAF, path + [fb_hash])]
 
 

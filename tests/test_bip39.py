@@ -66,7 +66,7 @@ class Bip39(unittest.TestCase):
 
     def test_restore_gives_same_view_and_refuses_fast_path(self):
         seed = bip39.seed_from_words(WORDS)
-        cold = ho.Signer(seed, **PARAMS)
+        cold = ho.Signer(seed, **PARAMS, create=True)
         lost = ho.Signer(bip39.seed_from_words(WORDS), restored=True, **PARAMS)
         self.assertEqual(lost.view.encode(), cold.view.encode())
         with self.assertRaisesRegex(LookupError, "restored from seed"):
@@ -91,22 +91,27 @@ class Bip39(unittest.TestCase):
         self.assertTrue(any(same))
         self.assertFalse(all(same))
 
-    def test_restore_without_the_flag_reuses_a_one_time_leaf(self):
-        """Why the flag exists: a signer rebuilt without it starts every
-        anchor at leaf 0 again."""
+    def test_a_new_state_for_a_used_seed_reuses_a_one_time_leaf(self):
+        """Why the state must not be made again: a signer rebuilt from the
+        words as a new wallet (create=True) starts every anchor at leaf 0.
+        Rebuilt without its state and without create, it has no fast path."""
         seed = bip39.seed_from_words(WORDS)
-        cold = ho.Signer(seed, **PARAMS)
+        cold = ho.Signer(seed, **PARAMS, create=True)
         cold.spend(0, txc(cold.view, 0))
-        a = cold.pool._assigned[0]
-        self.assertEqual(cold.pool._anchors[a].next, 1)
-        naive = ho.Signer(seed, **PARAMS)
-        self.assertEqual(naive.pool._anchors[a].next, 0)
+        a = cold.pool.anchor_of(0)
+        self.assertEqual(cold.pool.next_leaf(a), 1)
+        stateless = ho.Signer(seed, **PARAMS)
+        self.assertEqual(stateless.pool.free(0), [])
+        with self.assertRaisesRegex(LookupError, "no signing state"):
+            stateless.spend(0, txc(cold.view, 0))
+        naive = ho.Signer(seed, **PARAMS, create=True)
+        self.assertEqual(naive.pool.next_leaf(a), 0)
 
     def test_faq_numbers(self):
         """The numbers quoted in the README FAQ, for its N = 64, M = 4 wallet."""
         params = dict(n=64, k=8, depth=3, m=4)
         seed = bip39.seed_from_words(WORDS)
-        wallet = ho.Signer(seed, **params)
+        wallet = ho.Signer(seed, **params, create=True)
         view_key = wallet.view.encode()
         self.assertEqual(len(view_key), 1125)
         server = ho.View.decode(view_key)

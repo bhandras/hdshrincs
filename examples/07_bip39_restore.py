@@ -9,7 +9,9 @@ Needs no C library.
 """
 import hashlib
 import hmac
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -17,6 +19,7 @@ from hdshrincs import bip39
 from hdshrincs import bitcoin as btc
 from hdshrincs import hashonly as ho
 from hdshrincs import p2mr
+from hdshrincs import state
 
 WORDS = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 PARAMS = dict(n=16, k=8, depth=1, m=4)
@@ -47,7 +50,7 @@ def main():
     print(f"  different: {master[:32] != seed}")
 
     print("\n3. original device")
-    cold = ho.Signer(seed, **PARAMS)
+    cold = ho.Signer(seed, **PARAMS, create=True)
     view = cold.view
     print(f"  view key: {len(view.encode())} bytes")
     sh = tx_digest(view, 0)
@@ -85,18 +88,35 @@ def main():
     moved = sum(wrong_m.script_pubkey(i) != view.script_pubkey(i) for i in range(40))
     print(f"  m=2 instead of 4: {moved} of the first 40 addresses differ, the rest match")
 
-    print("\n8. the mistake the restored flag prevents")
-    a = cold.pool._assigned[0]
-    naive = ho.Signer(seed, **PARAMS)          # rebuilt from the words, flag forgotten
+    print("\n8. the mistake: a restore treated as a new wallet")
+    a = cold.pool.anchor_of(0)
+    naive = ho.Signer(seed, **PARAMS, create=True)   # rebuilt from the words with a new state
     print(f"  address 0 was spent with anchor {a}. On the original device that anchor's")
-    print(f"  next unused one-time leaf is {cold.pool._anchors[a].next}.")
-    print(f"  A signer rebuilt without restored=True thinks it is {naive.pool._anchors[a].next}.")
+    print(f"  next unused one-time leaf is {cold.pool.next_leaf(a)}.")
+    print(f"  A signer rebuilt from the words with create=True thinks it is {naive.pool.next_leaf(a)}.")
     other = tx_digest(view, 0, value=50_000)    # another transaction spending address 0
     stack2 = naive.spend(0, other, anchor=a)
     ok = ho.verify(view.script_pubkey(0), other, stack2)
     print(f"  It signs a second message with the used leaf, and the signature verifies: {ok}")
     assert ok
     print("  One one-time key, two messages: others can now forge with it. Never do this.")
+
+    print("\n9. a signer that keeps its state in a file")
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "wallet.state")
+        first = ho.Signer(seed, **PARAMS, store=state.FileStore(path), create=True)
+        first.spend(0, tx_digest(view, 0))
+        a = first.pool.anchor_of(0)
+        again = ho.Signer(seed, **PARAMS, store=state.FileStore(path))
+        print(f"  restarted with its file: anchor {a} continues at leaf {again.pool.next_leaf(a)}")
+        lost = ho.Signer(seed, **PARAMS, store=state.FileStore(os.path.join(folder, "gone")))
+        try:
+            lost.spend(0, tx_digest(view, 0))
+            raise AssertionError("a signer without its file must not fast-spend")
+        except LookupError as e:
+            print(f"  restarted without it: fast spend refused ({e})")
+    print("  A plain file swapped for an older copy while the wallet is off goes unnoticed;")
+    print("  pair it with a monotonic counter (state.py).")
 
 
 if __name__ == "__main__":
