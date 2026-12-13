@@ -14,6 +14,7 @@ files contain no `sorry`.
 | `HdShrincs/Scheme.lean` | `forgery_reduces` | Given `hb : P.Binds (W i)` and `hD` (no other index has the same destination), a witness accepted for a fresh (index, message) pair yields a fresh anchor signature or a fresh proof (`Break`). |
 | `HdShrincs/HashOnly.lean` | `leaf_unique`, `forgery_reduces` | The case split for the hash-only P2MR mode. Hypotheses: `hb` (the tree hashes bind the target address), `hsm` (no other input of the signed-message hash reaches a value the signer could have signed for a recorded pair), `hone` (no leaf script of the target address belongs to another address), and the pair is fresh on both paths. Conclusion (`Break`, stated about the submitted witness and the message the verifier computed): a fresh stateful signature under an anchor of that address, or a fresh stateless signature under its stateless key, or a stateless signature that verifies against the disabled slot of an option leaf, or a stateful signature that recomputes to the disabled slot of the fallback leaf. |
 | `HdShrincs/Budget.lean` | `budget`, `shared_anchor` | Pigeonhole only. An injection from `Fin m` into `Fin n` forces `m <= n`. `n + 1` addresses over `n` anchors: two share an anchor. |
+| [Position.lean](HdShrincs/Position.lean) | `positionBij`, `revealed_position` | For a fixed selected anchor, orderings of the pick set correspond exactly to a position and an ordering with that anchor at a reference position. Every position has the same number of orderings. |
 | `HdShrincs/Unlink.lean` | `splitBij`, `real_factors`, `ideal_factors`, `selected_free` | See below. |
 | `HdShrincs/Sizes.lean` | `stateful_first`, `fast_k8`, `fast_k8_overhead`, `fee_bump`, `fallback_total`, `fallback_saving`, `batch_of_4`, `fallback_below_shrincs_stateless`, `sig_w256`, `fast_k8_w256`, `fast_w256_saving`, `p2mr_fast_k8_w256`, `verify_calls_w16`, `verify_calls_w256`, `stateless_sig`, `p2mr_stateless`, `p2mr_stateless_over_proof`, `view_hash_only_1024_64`, `view_hash_only_64_4`, `view_hash_only_1024_4`, `p2mr_third_signature`, `key_script`, `p2mr_fast_k8`, `p2mr_fast_overhead`, `p2mr_fee_bump`, `p2mr_fallback`, `p2mr_fallback_overhead`, `xpub_1024`, `proof_fit` | Byte counts, checked by `decide`: first stateful signature 548, fast witness 663 at K = 8 (67 over 596), fee bump +16, fallback 4,395 (below 5,825), saving of 240 over lab-v0, 4 fallback inputs with a shared proof 6,654, view key 16,433 at 1,024 anchors, key leaf script 68, P2MR fast witness 751 at K = 8 (495 with w = 256), P2MR hash-only fallback witness 5,884, hash-only view key 1,125 at N = 64 and 16,485 at N = 1,024 (M = 4), third signature of an address 783, proof size formula `3642 + 704n` fits five measured sizes (n = 1, 2, 4, 8, 16). |
 
@@ -45,7 +46,10 @@ proves what follows once it holds.
 ## What is not formalized
 
 - Any probability or advantage bound, including the bound on `Bad`.
-- The unlinkability hybrids, the adaptive induction, and the position lemma.
+- The unlinkability hybrids and the adaptive induction. The counting step in the position lemma
+  assumes Rule A has selected a fixed anchor given the set, history, allocation state and coins.
+  It remains a paper argument that the order is uniform conditional on all those data together.
+  The result concerns the first successful spend. Fee bumps reuse its position.
 - The heuristic lower bound on view key size.
 - The cryptographic assumptions (PRF, anchor signature, proof system, AES-based assumptions).
 - That the Python and C code implement the model. The primitives are abstract in Lean.
