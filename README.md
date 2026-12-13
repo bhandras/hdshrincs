@@ -52,7 +52,8 @@ fallback leaf is a SHRINCS key and the normal path is unchanged. The cost:
 
 - The fallback witness is 5,884 bytes, against 4,419 for the proof.
 - Two fallback spends link to each other when they use the same one of the wallet's `M` stateless
-  keys. They never link to a fast spend.
+  keys. Linking one to a fast spend needs a 16-byte blind: 2^128 guesses, or about 2^64 hash
+  evaluations on a quantum computer.
 - The view key is `37 + 16(N + M)` bytes.
 
 **What if the soft fork ships no SHRINCS opcode at all?**
@@ -280,7 +281,8 @@ Bitcoin helpers live in `hdshrincs/bitcoin.py`, tested by `tests/test_bitcoin.py
 
 ## Status
 
-Scope of the theorems: one wallet, classical adversary, random-oracle model.
+Scope of the theorems: one wallet, random-oracle model. Native format: classical adversary only.
+Hash-only mode: classical and quantum adversary.
 
 **Tested.** Both anchor parameter sets (w = 16 and w = 256) pass the same fast-path tests.
 Hash-only mode (`tests/test_hashonly.py`, no proof library needed):
@@ -316,6 +318,10 @@ Hash-only mode (`tests/test_hashonly.py`, no proof library needed):
   repairs were not refereed again.
 - The blind-slot weakness found during the proofs is fixed by the constant-slot leaf. See "Blind
   slots" in "Hash-only mode".
+- Both theorems are also proved for a quantum adversary (paper section "Quantum adversaries").
+  A second model derived the bounds independently and reached the same ones, then refereed the
+  section. It found no wrong bound and several gaps in the argument, all repaired. The repairs
+  were not refereed again.
 - The stateless signature is a stand-in, not the SHRINCS reference code.
 
 **Not proved for the proof fallback on P2MR.** The original two theorems are stated for the native
@@ -517,7 +523,7 @@ A fallback spend reveals `pk_seed_m` and the stateless root.
 |---|---|
 | Two fallback spends, same one of the `M` keys | yes |
 | Two fallback spends, different keys | no |
-| A fallback spend and a fast spend | never |
+| A fallback spend and a fast spend | no, short of finding a 16-byte blind (see "Against a quantum attacker") |
 
 With `F` fallback spends the expected number of linked pairs is `F(F-1)/(2M)`.
 
@@ -553,6 +559,28 @@ The current leaf puts the constant `zeros(16)` in the unused slot and commits th
 `test_self_made_key_does_not_fit_a_slot` cover it.
 
 The native format was not affected. The P2MR proof mode's option leaves were.
+
+### Against a quantum attacker
+
+Paper section "Quantum adversaries". The attacker queries the hashes in superposition. The
+signature schemes and the PRF are assumed secure against it.
+
+| Property | Holds up to about | What limits it |
+|---|---|---|
+| View-key holder cannot spend | 2^83 quantum hash queries (collision term) | 32-byte tree and message hashes |
+| Same, disabled slot | 2^63 | 16-byte hashes of the signature scheme |
+| Spends are unlinkable | 2^62 / sqrt(n), n = leaves of the addresses in play | the 16-byte blind |
+
+- The first two rows are at the level of the hashes SHRINCS itself uses.
+- The third row is this scheme's own. A fast spend shows the digest of one neighbouring option
+  leaf and of the fallback leaf. If the key in such a leaf is already public from another spend,
+  the only unknown in it is the 16-byte blind. A Grover search finds it in about 2^64 hash
+  evaluations.
+- That gives two links. A neighbouring option leaf under an anchor another address exposed: the two
+  addresses belong to one wallet. The fallback leaf under a stateless key a fallback spend exposed:
+  a fast spend joins that key's group.
+- A 32-byte blind moves both to about 2^128. It costs 16 bytes per spend. Not done.
+- The proof bound is `4 q sqrt(n) / 2^64`. It is looser than the attack for small `q`.
 
 ### Measured numbers
 
@@ -606,6 +634,8 @@ From the paper:
 4. Specify top-up: epochs, index ranges, descriptor format.
 5. Human cryptographic review.
 6. Replace the stateless stand-in with the SHRINCS reference code.
+7. Decide on a 32-byte blind (16 more bytes per spend). It lifts quantum unlinkability from about
+   2^64 to about 2^128 hash evaluations. See "Against a quantum attacker".
 
 ## References
 

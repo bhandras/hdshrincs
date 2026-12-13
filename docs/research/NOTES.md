@@ -553,3 +553,60 @@ prototype and was not touched.
 
 Not done: no third pass on these repairs. The referee's suggestion to enlarge the Lean digest
 types for symbolic values was not taken; the types are already abstract.
+
+## 2026-12-13: hash-only theorems for a quantum adversary
+
+Paper section "Quantum adversaries". Files: `docs/research/codex/qrom-prompt.md`, `qrom-answer.md`
+(independent derivation), `referee-qrom-prompt.md`, `referee-qrom-answer.md` (referee pass).
+
+Method. I worked out the proofs. Astra 6.3 (high) got the classical section and was asked to lift
+it on its own, without my draft. Same structure, same three bounds up to constants. It then
+refereed the written section.
+
+Results, adversary with superposition access to all hashes, classical wallet interaction:
+
+- W-UF: `Adv_sig + Adv_sl + Adv_slot + Adv_prf + (I(K+1))^2 / 2^129 + Coll_256(q)`.
+  `Coll_n(q) = (2e sqrt(10) (q+1)^1.5 + sqrt(2))^2 / 2^n <= 347 (q+1)^3 / 2^n`.
+  `Adv_slot <= (2 q_16 + 1)^2 / 2^128`.
+- W-UNL: `3 (q_a + 1) Adv_prf + n^2 / 2^128 + 4 q_H sqrt(n) / 2^64`, `n = q_a (K+1)`.
+
+Why W-UF lifts easily: no reduction reads or programs the adversary's oracle queries. The hash
+event is "the game's own classical evaluations contain a collision", and the adversary plus the
+game is a collision finder.
+
+Why W-UNL needs a new step: the classical proof counts queries on unopened scripts. The quantum
+proof compares "digest programmed from the start" with "programmed at opening" by the BBBV hybrid
+argument. The blind of an unopened leaf is unread, so the query weight on its script is 2^-128 on
+average.
+
+Sources. Collision bound: Chung, Fehr, Huang, Liao, EUROCRYPT 2021, Theorem 5.29 (astra's choice;
+statement confirmed on ar5iv). Zhandry 2015 Theorem 3.1 confirmed too, constant unspecified there.
+Search bound: proved in the paper from the hybrid argument. I first cited two other papers from
+memory (a semi-classical O2H theorem and an average-case search lemma) and could not reach either
+text to confirm, so the paper does not rely on them.
+
+Referee findings, all repaired:
+
+| Finding | Kind |
+|---|---|
+| Assumption adversaries also need superposition access to the 16-byte hash | assumption gap |
+| Indices are chosen adaptively, so the scripts were not "fixed before the game" | gap; pre-sampled address records |
+| Hybrid step conditioned on distinct scripts | gap; event `D` charged once, no conditioning |
+| "Key generation values are known not to be zero" | false sentence, bound unaffected |
+| Game query cap needs the 128-sibling path limit | missing hypothesis; `p2mr.verify` has it |
+| Position lemma false with a marginal independence condition | wrong lemma statement; joint condition, holds after H2 |
+| Remark: thresholds are generic search costs, not signature security levels | presentation |
+| Remark: which digests a fast spend exposes, and that only targets under one key speed up Grover | overstatement |
+
+New from this work:
+
+- Quantum unlinkability is about 2^64 hash evaluations, set by the 16-byte blind. A 32-byte blind
+  moves it to about 2^128 for 16 bytes per spend. Not done. Open decision.
+- A fast spend can be linked to a fallback key group by the same search on the fallback leaf
+  digest. The W-UNL definition permits it, since the ideal game shares stateless keys. It is still
+  a real link. README says so.
+- Position lemma (also used by the native theorem) now has a joint condition. The counterexample
+  is in the referee report, section 5.
+
+Not done: the repairs were not refereed again. The native format has no quantum theorem. The
+signature schemes' own quantum security is assumed, not analysed.

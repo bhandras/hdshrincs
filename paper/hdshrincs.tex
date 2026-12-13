@@ -366,18 +366,29 @@ quantum adversaries. Across $u$ wallets the fixed constant $c$ gives one-wayness
 \end{remark}
 
 \begin{lemma}[Position]\label{lem:pos}
-Replace $\PRF(C,\cdot)$ by a random function. Under Rule A, the position $j$ revealed by the first
-fast spend of address $i$ is uniform on $\{0,\dots,K-1\}$ and independent of the pick set, of the
-allocation state and coins, and of which anchor index was chosen. Later fast spends of $i$ reveal
-the same $j$.
+Replace $\PRF(C,\cdot)$ by a random function. Suppose that, up to the first successful fast
+spend of address $i$, the order of the picks of $i$ is uniform given all of the following
+together: the pick set, everything the adversary has seen (its state, for a quantum adversary),
+the assigned indices and the allocation coins. Under Rule A, the position $j$ revealed by that
+spend is then uniform on $\{0,\dots,K-1\}$ given those data and the anchor index that was
+chosen. Later fast spends of $i$ reveal the same $j$. A refused spend reveals no position.
 \end{lemma}
 \begin{proof}
 The picks are sampled without replacement, so given their set the order is a uniformly random
 bijection $\rho$ from positions to the set. Rule A reads the set, the assigned indices and coins,
-none of which depends on $\rho$ given the set. Hence $j=\rho^{-1}(t)$ is uniform for the chosen $t$.
+so the chosen anchor $t$ is a function of the data in the condition. Given those data $\rho$ is
+uniform, hence $j=\rho^{-1}(t)$ is uniform.
 \end{proof}
+The condition must be joint. If the view were only independent of $\rho$ on its own, it could
+still depend on $\rho$ together with the allocation state, and the adversary could ask for the
+spend only when $j$ has a value it wants. The condition holds once the leaf digests are replaced
+by independent values, which is H4 in Theorem~\ref{thm:unl} and H2 in
+Theorems~\ref{thm:unl-ho} and~\ref{thm:unl-q}: from then on nothing the game shows before the
+first successful fast spend of $i$ uses the order, so the order can be sampled at that moment.
+The lemma is used only after that step. Before it the address itself is a function of the order.
 The restriction in Rule A is needed. A rule that reads anchor contents (``smallest unused
-$\mathit{pkseed}$'') makes revealed seeds of one wallet ordered, and a rule that reads positions
+$\mathit{pkseed}$'') makes the choice depend on a value that the spend reveals (for $K=N$ the
+revealed seeds of one wallet come out in increasing order), and a rule that reads positions
 (``first unused pick'') biases $j$ with pool occupancy. Both are observable.
 
 \begin{theorem}[W-UNL]\label{thm:unl}
@@ -750,8 +761,10 @@ $E_C$ and \textsf{Bad} the hypotheses of the Lean theorem \lean{HashOnly.forgery
 $H'$ and $i^\ast$. \lean{hb}: another input with a digest of the tree of $i^\ast$ is either queried,
 which is \textsf{Bad}, or unqueried, and then its value is a fresh symbol. \lean{hsm}: the same
 argument for $\mathsf{S}$, for every recorded $(i,m)$ and every leaf script $s$ of address $i$.
-The signer did not evaluate $\mathsf{S}(\mathsf{L}(s),m)$ for the leaves it did not use; under $H'$
-such a value is a symbol that no other input reaches, so \lean{hsm} holds for it too.
+The signer did not evaluate $\mathsf{S}(\mathsf{L}(s),m)$ for the leaves it did not use. If
+nobody queried such an input, its value under $H'$ is a symbol that no other input reaches. If the
+adversary queried it, no other queried input has the same value outside \textsf{Bad}. So
+\lean{hsm} holds for it too.
 \lean{hone}: a script of another address is not a leaf of $i^\ast$ by $\lnot E_C$. The theorem
 speaks about the submitted witness $w^\ast=(\sigma^\ast,s^\ast,\cdot)$ and the value
 $\mu^\ast=\mathsf{S}(\mathsf{L}(s^\ast),m^\ast)$ that the verifier computed. It gives one of four
@@ -815,7 +828,8 @@ The bound does not depend on the unforgeability of either signature.
 Apply these hybrids to each game.
 \begin{description}[nosep,leftmargin=1.5em]
 \item[H1.] Replace $\PRF(C,\cdot)$ by a random function: once in the real game, once per wallet in
-the ideal game. Seeds, blinds, pick sets and key indices are now uniform and independent. That is
+the ideal game. Seeds, blinds, pick sets and key indices are now uniform and independent, and the
+picks of an index are a uniform ordered sample without replacement. That is
 $q_a+1$ replacements for the scheme as described, where $C$ and the secrets are sampled. The
 prototype derives them in a chain: the wallet seed gives an account key, and the account key gives
 $C$, the anchor secrets and the stateless secrets. Replace those two PRFs first, in that order.
@@ -844,7 +858,7 @@ the scheduler. By induction over the queries the answers are then identically di
 $\mathsf{Addr}(i)$ returns a function of per-address uniform digests. Refusals coincide, because
 the scheduler runs the real wallet's allocation. The first fast spend of address $i$ opens a script
 with a fresh blind, shows per-address sibling digests and a signature under an anchor whose seed,
-root and randomness appear in no earlier answer: in the ideal game because the anchor belongs to
+root and randomness were not exposed in any earlier answer: in the ideal game because the anchor belongs to
 $W_i$, in the real game because Rule A assigns an anchor to one address and, after H2, unopened
 leaves do not depend on anchors. Both games give the newly assigned anchor the same fresh key
 material and signing coins. Sorted branches show no left or right. If $K$ is not a power of
@@ -860,10 +874,194 @@ same tree in both games, in either order. Hence the transcripts are identically 
 \begin{remark}
 The term $q_aq_H/2^{128}$ uses only that at most $q_a$ unopened leaves share a seed. The typical
 number is $q_aK/N$ for an anchor seed and $q_a/M$ for a stateless seed. The native format has a
-per-address salt in every hash input and does not have this factor. A revealed anchor does not help
-to find the other addresses that picked it: their leaves differ by an unseen blind. Refusals are
+per-address salt in every hash input and does not have this factor. A revealed anchor
+gives the key part of the leaves of the other addresses that picked it. Each guess of the unseen
+blind of such a leaf still succeeds with probability $2^{-128}$. Refusals are
 outside this: with $K=1$, a refused first fast spend shows that the address picked an anchor that
 is already assigned. The ideal game has the same refusals, as in Definition~\ref{def:unl}.
+\end{remark}
+
+\section{Quantum adversaries}\label{sec:qrom}
+
+This section restates Theorems~\ref{thm:uf-ho} and~\ref{thm:unl-ho} for a quantum adversary.
+
+\paragraph{Setting.} The adversary is a quantum algorithm. It queries the four public oracles
+$\mathsf{L}$, $\mathsf{B}$, $\mathsf{S}$ and the 16-byte hash $\Hs$ in superposition. Everything
+else is classical: the view key, the queries to $\mathsf{Addr}$ and $\mathsf{Spend}$ and their
+answers, and the final output. The wallet is a classical machine.
+Assumptions~\ref{as:prf}, \ref{as:sig}, \ref{as:sl} and~\ref{as:slot} are taken against quantum
+adversaries that make classical PRF and signing queries and query all four public oracles in
+superposition, the same oracles their challenger uses. $q_H$ counts the adversary's quantum queries
+to $\mathsf{L},\mathsf{B},\mathsf{S}$, and $q_G$ the classical evaluations of the game. All counts
+are fixed upper bounds. $\mathsf{Verify}$ rejects a path of more than 128 siblings before it
+hashes, as the prototype does, so $q_G\le(q_s+1)(3K+3)+128$ with $q_s$ a bound on the spend
+queries.
+
+We use three facts about a uniformly random function with $n$-bit output.
+\begin{description}[nosep,leftmargin=1.5em]
+\item[Collisions.] An algorithm with $q$ quantum queries outputs a collision with probability at
+most
+\[
+ \mathrm{Coll}_n(q)=\Big(2e\sqrt{10}\,(q+1)^{3/2}+\sqrt{2}\Big)^{2}\big/2^{n}\;\le\;347\,(q+1)^3/2^{n}.
+\]
+This is Theorem~5.29 of~\cite{cfhl21} with one query per round. Zhandry~\cite{zhandry15},
+Theorem~3.1, gives the same form with an unspecified constant.
+\item[Hybrid argument~\cite{bbbv}.] Take two runs of one game with a quantum algorithm that makes
+$q$ oracle queries. Fix all classical randomness and keep every classical message in a history
+register, so that each run is a sequence of operations on one state. The two runs have the same
+initial state and the same operations between queries. They differ only in the query gates, which
+may depend on the query number and on the history register. Let $P_t$ project onto the histories
+and query inputs on which the two $t$-th gates differ, and let $\phi_t$ be the state before the
+$t$-th query in the first run. Then the final states differ by at most $2\sum_{t}\|P_t\phi_t\|$ in
+norm, and the probability of any output differs by at most that much. Proof: change the gates one
+query at a time, from the last query to the first. Step $t$ moves the state by
+$\|(O'_t-O_t)\phi_t\|\le 2\|P_t\phi_t\|$, and what follows is the same in both runs.
+\item[Search.] An algorithm with $q$ quantum queries outputs an input with image $0^n$ with
+probability at most $(2q+1)^2/2^n$. Proof: sample $H'$ uniformly with non-zero values, mark each
+input independently with probability $2^{-n}$, and let $H$ be $H'$ with the marked values set to
+$0^n$. Then $H$ is uniform and the marked set $M$ is independent of $H'$. Run the algorithm with
+$H'$ first. The hybrid argument with $P_t$ the projector onto $M$ gives final states at distance
+$\delta$ with $\mathbb{E}\,\delta^2\le 4q\sum_t\mathbb{E}\|P_t\phi_t\|^2=4q^2/2^n$, and the output
+of the first run is in $M$ with probability $2^{-n}$. By the triangle inequality in $L^2$ the
+square root of the success probability is at most $(1+2q)/2^{n/2}$.
+\end{description}
+
+\begin{theorem}[W-UF, hash-only mode, quantum adversary]\label{thm:uf-q}
+With the hypotheses of Theorem~\ref{thm:uf-ho} in the setting above, and $q=q_H+q_G$,
+\[
+ \Adv^{\mathrm{w\text{-}uf}}(\mathcal{A}) \;\le\;
+ \Adv^{\mathrm{sig}} + \Adv^{\mathrm{sl}} + \Adv^{\mathrm{slot}}
+ + \Adv^{\mathrm{prf}}_{q_{gen}} + \frac{(I(K+1))^2}{2^{129}} + \mathrm{Coll}_{256}(q) ,
+\]
+and $\Adv^{\mathrm{slot}}\le (2q_{16}+1)^2/2^{128}$ when $\Hs$ is a random oracle, with $q_{16}$
+counting every evaluation of $\Hs$ in the slot game: key generation, the adversary, the simulated
+spends and the final verification.
+\end{theorem}
+\begin{proof}
+The key event $E_C$ and its bound are as before: it is an event of key generation.
+
+\emph{Hash event.} A quantum adversary has no list of queried inputs, so \textsf{Bad} is redefined
+on the inputs the \emph{game} evaluates, which are classical. After the adversary stops, the game
+makes one more pass: for every recorded $(i,m)$, refused or not, it completes the tree of address
+$i$ and evaluates $\mathsf{S}(\mathsf{L}(s),m)$ for every leaf script $s$ of $i$, and it derives
+the tree of $i^\ast$ and verifies $w^\ast$. Let $X$ be the set of all tagged inputs the game has
+evaluated, with their values. This is counted in $q_G$. Let \textsf{Bad} be the event that two
+distinct elements of $X$ have the same value, with inputs compared as in
+Theorem~\ref{thm:uf-ho}. The adversary together with the game is one algorithm with $q$ queries
+that outputs such a pair, so $\Pr[\textsf{Bad}]\le\mathrm{Coll}_{256}(q)$, treating the three
+tagged hashes as one random function on tagged inputs of bounded length, with the input of
+$\mathsf{B}$ the sorted pair.
+
+\emph{Case split.} Let $H'$ keep the values on $X$ and send every other input to a formal term of
+its own, as in Theorem~\ref{thm:uf-ho}. $H'$ is a device of the proof and is never given to the
+adversary. The verification of $w^\ast$ and all signed values are on $X$ and do not change.
+Outside $E_C$ and \textsf{Bad}, $H'$ is injective, so \lean{hb} and \lean{hsm} hold, and
+\lean{hone} holds as before. \lean{HashOnly.forgery\_reduces} gives the same four cases.
+
+\emph{Reductions.} They are the reductions of Theorem~\ref{thm:uf-ho}. None of them reads or
+programs the adversary's oracle queries. They pass the queries to the four public oracles on,
+which the setting allows, and answer spend queries, which are classical, as before.
+
+\emph{Slots.} A win in the game of Assumption~\ref{as:slot} gives a classical input on which
+$\Hs$ returns $0^{16}$: the last hash of the verification. Key generation, the adversary and the
+verification together are one algorithm with $q_{16}$ queries that outputs this input. The search
+bound gives $(2q_{16}+1)^2/2^{128}$, with no factor for seeds, leaves or wallets.
+\end{proof}
+
+\begin{theorem}[W-UNL, hash-only mode, quantum adversary]\label{thm:unl-q}
+With the hypotheses of Theorem~\ref{thm:unl-ho} in the setting above, $q_a$ a bound on the number
+of distinct indices named, $n=q_a(K+1)$ and $q_H$ a bound on the quantum queries to $\mathsf{L}$,
+\[
+ \Adv^{\mathrm{w\text{-}unl}}(\mathcal{A}) \;\le\;
+ 3(q_a+1)\,\Adv^{\mathrm{prf}} + \frac{n^2}{2^{128}} + \frac{4\,q_H\sqrt{n}}{2^{64}} .
+\]
+\end{theorem}
+\begin{proof}
+H1 is as in Theorem~\ref{thm:unl-ho}. The adversary has none of the PRF keys and the game
+evaluates the PRFs classically.
+
+\emph{Address records.} The adversary chooses its indices during the game, and its choices may
+depend on $\mathsf{L}$. After H1 the values of an index are fresh outputs of a random function. So
+the game may sample $q_a$ address records before it starts, bind each newly named index to the
+next record, and reuse the record afterwards. In the real game the records refer to the shared
+anchors; in the ideal game each has its own wallet and a fallback key from the shared pool. The
+$n$ leaf scripts of the records are now fixed before the game and independent of $\mathsf{L}$.
+
+\emph{Game $G_1$.} Sample one uniform digest for every distinct script and write $y_\ell$ for the
+digest of leaf $\ell$. The game uses $y_\ell$ for the tree and for signing. The adversary's oracle
+is $\mathsf{L}$ with the value at each script $p_\ell$ replaced by $y_\ell$, from the start. The
+replaced oracle is again a uniformly random function and $y_\ell$ is its value at $p_\ell$. So
+$G_1$ is the game after H1, exactly.
+
+\emph{Game $G_2$.} Sample $y_\ell$ uniformly and independently for every leaf. The value at
+$p_\ell$ is replaced only from the moment leaf $\ell$ is first opened; if two opened leaves have
+the same script, the later one wins. $G_2$ never compares a hidden script with anything. This is
+the game after H2 in the proof of Theorem~\ref{thm:unl-ho}.
+
+\emph{$G_1$ against $G_2$.} Let $D$ be the event that the $n$ scripts are distinct.
+$\Pr[\lnot D]\le\binom{n}{2}/2^{128}$, because two equal scripts have equal blinds. On $D$ the two
+games have the same digests, and their $t$-th query gates differ only on the scripts of leaves
+that are unopened in the history so far. Apply the hybrid argument with $G_2$ as the first run,
+for every choice of the randomness, and let $P_t$ project onto the scripts of unopened leaves.
+The difference of the two games is at most
+$\Pr[\lnot D]+2\sum_t\mathbb{E}\big[\mathbf{1}_D\|P_t\phi_t\|\big]\le\Pr[\lnot D]+2\sum_t\mathbb{E}\|P_t\phi_t\|$,
+where the last expectation is over all randomness of $G_2$, with no conditioning.
+In $G_2$ the blind $b_\ell$ is read only when leaf $\ell$ is opened: $y_\ell$ is independent of it
+and the oracle is not replaced at $p_\ell$ before. So the part of $\phi_t$ whose history has
+$\ell$ unopened is the same for every value of $b_\ell$. The scripts that differ from $p_\ell$
+only in the blind are distinct inputs, so the squared weight of that part on $p_\ell$ is at most
+$2^{-128}$ on average over $b_\ell$. Summing over the leaves, $\mathbb{E}\|P_t\phi_t\|^2\le n/2^{128}$,
+hence $\mathbb{E}\|P_t\phi_t\|\le\sqrt{n}/2^{64}$, and the two games differ by at most
+$\binom{n}{2}/2^{128}+2q_H\sqrt{n}/2^{64}$. The adversary chooses the opening times during the
+game. The argument allows this because $P_t$ acts on the history as well as on the input.
+
+\emph{Equality.} After H2 the real and the ideal game are coupled as in the proof of
+Theorem~\ref{thm:unl-ho}, with no conditioning: the same base oracles, digests, blinds and
+fallback keys, the real allocation driving the scheduler, a common position for each first
+successful fast spend (Lemma~\ref{lem:pos}), and the same key material and signing coins for the
+anchor it exposes. By induction each classical history then gives the same reply and the same
+replacement of the oracle in both games, so the next query gate is the same on every input and
+the adversary's state is the same. Two games give twice the terms above.
+\end{proof}
+
+\begin{remark}[What the bounds mean]\label{rem:qlevels}
+The table gives the number of quantum queries at which each term reaches 1, and the generic query
+cost of the corresponding search.
+\begin{center}\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+Term & Reaches 1 at & Generic search & Rests on\\
+\midrule
+$\mathrm{Coll}_{256}(q)$ & about $2^{83}$ & collision, about $2^{85}$ & 32-byte $\mathsf{L},\mathsf{B},\mathsf{S}$\\
+$(2q_{16}+1)^2/2^{128}$ & about $2^{63}$ & zero preimage, about $2^{64}$ & 16-byte $\Hs$\\
+$4q_H\sqrt{n}/2^{64}$ & about $2^{62}/\sqrt{n}$ & blind, about $2^{64}/\sqrt{u}$ & 16-byte blind\\
+\bottomrule
+\end{tabular}
+\end{center}
+The first two rows are generic costs for hashes of these lengths. They say nothing about the
+security level of the two signature schemes, which is assumed.
+
+The third row is specific to this scheme. A fast spend shows $\mathsf{L}(f_i)$ and the roots of
+the sibling subtrees on the option path. When $K\ge 2$ is a power of two the lowest of these is
+the digest of one option leaf. If the key $c$ of that leaf is known from another spend, the only
+unknown in its script is the 16-byte blind. A Grover search over blinds $b$ for
+$\mathsf{L}(b;c)$ in a set of exposed digests takes about $2^{64}/\sqrt{u}$ queries when $u$ of
+the digests are under that one key $c$. Digests under other keys give no speed-up.
+
+Two kinds of link follow, both at this cost. (i) An option sibling of address $i'$ under the
+anchor that address $i$ exposed. This tells the real game from the ideal one and is what the bound
+counts. For $K=N=2$ every second fast spend has such a sibling. For large pools a given sibling is
+under a given anchor with probability about $1/N$. (ii) The fallback leaf of a fast-spent address
+under a stateless key that a fallback spend exposed. Definition~\ref{def:unl-ho} allows this link,
+because the ideal game shares the stateless keys too. It is still a link between a fast spend and
+a fallback spend that a classical observer does not get below $2^{128}$ guesses.
+
+The bound is linear in $q_H$, while the search succeeds with probability about
+$u\,q_H^2/2^{128}$. The two agree on the number of queries for constant advantage only when $u$ is
+comparable to $n$. A 32-byte blind, derived as a full PRF output, would change the third term to
+$4q_H\sqrt{n}/2^{128}$, the script-collision term of Theorem~\ref{thm:uf-q} to
+$(I(K+1))^2/2^{257}$ and the $n^2/2^{128}$ term to $n^2/2^{256}$, for 16 more bytes per spend. The
+prototype uses 16 bytes.
 \end{remark}
 
 \section{Limitations and open problems}\label{sec:limits}
@@ -887,8 +1085,14 @@ The tests still never exercise the proof verifier against a prover that skips it
 check.
 \item \textbf{State.} Durable anchor state is required before signing. A leaked anchor secret plus
 the view key endangers the $K/N$ fraction of addresses that committed to that anchor.
-\item \textbf{Scope of the theorems.} One wallet, classical adversary, random-oracle model. The
+\item \textbf{Scope of the theorems.} One wallet, random-oracle model. The native format has
+theorems for a classical adversary only. The hash-only mode also has them for a quantum adversary
+(Section~\ref{sec:qrom}), with the signature schemes and the PRF assumed secure against one. The
 unlinkability induction and all probability bounds are paper proofs.
+\item \textbf{Quantum unlinkability rests on the 16-byte blind.} About $2^{64}$ quantum hash
+evaluations find a blind and link two addresses (Remark~\ref{rem:qlevels}). That is the level of
+the 16-byte hashes of the signature scheme. A 32-byte blind would raise it for 16 bytes per
+spend.
 \item \textbf{Lower bound.} Section~\ref{sec:lower} is a heuristic, not a theorem.
 \item \textbf{Restore.} The prototype disables the fast path after a restore from seed. It does not
 implement the new pool.
@@ -922,11 +1126,21 @@ the referee's description and was checked on the prototype for the stateful veri
 second pass on the changed section found no wrong bound. It found that the slot reduction must run
 on the wallet it is given, that hybrid H2 missed a guess made before a later opening, that Rule A
 did not say the chosen anchor is unassigned, that the slot bound counts 16-byte hash evaluations,
-and that the count of PRF keys did not match the prototype. These are repaired here. There was no
-third pass. Its prompts and answers are in \texttt{docs/research/codex/}.
+and that the count of PRF keys did not match the prototype. These are repaired here.
+Section~\ref{sec:qrom} was drafted by the assistant, and the second model was asked the same
+question independently, without the draft. Both arrived at the same proof structure and the same
+three bounds up to constants. The collision bound and its constant are the second model's choice of
+source and were confirmed against the cited paper; the search bound is proved here. The second
+model's remarks on the classical proofs (the condition in Lemma~\ref{lem:pos}, and the case of an
+unused leaf whose signed-message input was queried) are included. The second model then refereed
+both sections. It found no wrong bound. It found that the assumption adversaries also need the
+16-byte oracle, that the indices are chosen adaptively and need pre-sampled records, that the
+hybrid step must not condition on distinct scripts, that a sentence about key generation in the
+slot argument was false, and that Lemma~\ref{lem:pos} was false with a marginal condition and
+needs a joint one. These are repaired here and were not refereed again. Its prompts and answers are in \texttt{docs/research/codex/}.
 Nothing here has had human cryptographic review.
 
-\begin{thebibliography}{9}
+\begin{thebibliography}{99}
 \bibitem{shrincs} SHRINCS draft BIP, \url{https://github.com/SHRINCS/shrincs-bip}, commit
 \texttt{9a04e765}; announcement on bitcoindev, 2026.
 \bibitem{naest} nazirk, ``Introducing NAEST: watch-only wallets and stealth addresses for
@@ -940,5 +1154,11 @@ Zero-Knowledge Proofs for Hierarchical Deterministic Wallets'', ePrint 2026/1508
 list, 28 March 2026.
 \bibitem{bip360} ``BIP 360: Pay to Merkle Root (P2MR)'', draft v0.13.0, \texttt{bitcoin/bips}, 2026.
 \bibitem{bip32} P.~Wuille, BIP32: Hierarchical Deterministic Wallets.
+\bibitem{zhandry15} M.~Zhandry, ``A note on the quantum collision and set equality problems'',
+Quantum Information \& Computation 15(7\&8), 2015; arXiv:1312.1027.
+\bibitem{cfhl21} K.-M.~Chung, S.~Fehr, Y.-H.~Huang, T.-N.~Liao, ``On the compressed-oracle technique,
+and post-quantum security of proofs of sequential work'', EUROCRYPT 2021; arXiv:2010.11658.
+\bibitem{bbbv} C.~H.~Bennett, E.~Bernstein, G.~Brassard, U.~Vazirani, ``Strengths and weaknesses of
+quantum computing'', SIAM J.~Comput.\ 26(5), 1997.
 \end{thebibliography}
 \end{document}
