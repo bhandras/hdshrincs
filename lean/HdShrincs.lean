@@ -1,3 +1,4 @@
+import HdShrincs.Batch
 import HdShrincs.Merkle
 import HdShrincs.Scheme
 import HdShrincs.P2mr
