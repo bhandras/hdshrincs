@@ -644,3 +644,16 @@ a strength table. Sizes quoted for the `N = 64`, `M = 4` wallet are pinned by `t
 Measured for it: 1 input 2 output payment is 326 vB on the fast path, 1,609 vB on the hash-only
 fallback, 154 vB with a Taproot key-spend input. Four signatures per address at depth 3: 751, 767,
 783, 783 bytes, then the anchor is used up.
+
+## 2026-12-13: README pitch, limits answer, paper and Lean caught up
+
+- README top is now "What it is": six bullets and one cost table against BIP32 with Taproot. The
+  repo owner's guidance: the docs have to sell the scheme, so explanations must be very clean.
+- FAQ "How many addresses and keys can one seed make?": one table (2^32 addresses per account,
+  2^32 accounts, `N` cheap-spend addresses per view key up to 65,535, 4 signatures per address,
+  2^40 fallback signatures per stateless key). Index widths pinned by `test_faq_limits`.
+- Paper: new paragraph "Seed from BIP39 words" in "Top-up and restore"; the Theorems section now
+  points to the quantum section. No theorem changed.
+- Lean: `view_hash_only_64_4`, `view_hash_only_1024_4`, `p2mr_third_signature`. Note in the file:
+  `statefulSig q` holds for `q` below the anchor depth; the last leaf has the path length of the
+  one before it.

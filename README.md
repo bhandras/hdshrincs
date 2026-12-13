@@ -7,17 +7,38 @@ Watch-only key derivation for SHRINCS, a hash-based post-quantum signature propo
 > stand-in, not the SHRINCS reference code. The Bitcoin output type used in the examples
 > (witness v2, 32-byte program) is hypothetical. No such output type exists.
 
-## Problem and result
+## What it is
 
-BIP32 lets a wallet hand out an extended public key. A holder derives fresh addresses and cannot
-spend. SHRINCS has no such thing: only the signer can compute a fresh public key for the stateful
-part. HD-SHRINCS gives a watch-only party a view key of `49 + 16N` bytes. From it the party derives
-32-byte destinations without the signer, as many as the index space allows (2^32 in the
-prototype). Spends are unlinkable to anyone without the view key. A normal spend is a 663-byte witness and uses only hashing. When the pool of one-time anchors
-runs out, or signing state is lost, the signer uses a stateless 4,395-byte fallback based on a
-zero-knowledge proof. Several fallback inputs of one wallet can share one proof. A second mode, hash-only,
-replaces the proof with a SHRINCS stateless signature (5,884-byte fallback witness, SHA-256 only).
-See "Hash-only mode".
+BIP32 for post-quantum Bitcoin keys.
+
+Today a wallet gives a server an xpub. The server makes a fresh address for every payment and
+cannot spend. SHRINCS, the hash-based signature proposed for Bitcoin, cannot do this: only the
+signer can make a new public key. HD-SHRINCS brings it back.
+
+- **A view key.** The wallet hands it out once. Whoever holds it derives addresses. Nobody
+  holding it can spend.
+- **Unlinkable spends.** Everyday spends of one wallet do not link to each other on chain.
+- **Small spends.** An everyday spend is a 751-byte witness. A plain SHRINCS key in the same
+  output type is 605.
+- **Hashes only.** SHA-256, as in SHRINCS itself. No elliptic curves, no lattices.
+- **No soft fork of its own.** It needs P2MR and a SHRINCS signature opcode, which any SHRINCS
+  deployment needs anyway.
+- **Your words still work.** A BIP39 backup restores every key and every address.
+
+What it costs:
+
+| | BIP32 with Taproot today | HD-SHRINCS |
+|---|---|---|
+| Safe against a quantum computer | no | yes |
+| Key handed to the server | 78 bytes | 16 bytes per address that will spend cheaply: 1,125 bytes for 64 |
+| Everyday spend, per input | 57.5 vB | 228.75 vB |
+| Spend after a restore from words | 57.5 vB | 1,512 vB, until the funds move to a new wallet |
+| Signer must remember what it signed | no | yes |
+
+These numbers are for hash-only mode, the mode that needs no opcode of its own. A second mode
+replaces the 5,884-byte fallback spend with a 4,419-byte zero-knowledge proof that links nothing,
+and needs its own opcode. The FAQ covers both. The original format without P2MR is described from
+"How it works" on.
 
 ## FAQ
 
@@ -69,20 +90,26 @@ stack = restored.spend_stateless(9, sighash)   # 5,884-byte witness
 Runnable versions: `examples/01_watch_only_invoices.py`, `examples/06_hash_only.py`,
 `examples/07_bip39_restore.py`.
 
-**How many addresses do I get?**
+**How many addresses and keys can one seed make?**
 
-- **To receive: as many as you want.** 2^32 indexes per account. The view key does not grow with
-  the number of addresses derived.
-- **To spend cheaply: `N` per view key.** A cheap spend uses up one of the `N` anchors in the view
-  key. One anchor serves one address.
-- **Signatures per address: 4** at the default depth. Their witnesses are 751, 767, 783 and 783
-  bytes. That covers fee bumps, or several coins paid to one address. The fifth signature is
-  refused and that address then spends on the fallback.
-- **Before the pool is empty, a few spends already fall back.** An address can only use one of its
-  `K = 8` picks. Simulated at `N = 1024`: 0.04% of spends fall back when half the pool is used,
-  1.7% at 80%, 4.0% at 90%.
-- **When the pool is used up:** the signer hands the server more anchors, 16 bytes each, or spends
-  fall back. The top-up format is not specified yet.
+Addresses never run out. Cheap spends are what the view key rations.
+
+| | How many | Limited by |
+|---|---|---|
+| Addresses to receive on | 2^32 per account, 2^32 accounts | 32-bit indexes |
+| Addresses that can spend cheaply | `N` per view key, at most 65,535 | 16 bytes of view key each |
+| Cheap signatures per address | 4 | enough for three fee bumps |
+| Fallback spends | 2^40 per stateless key | SHRINCS parameter |
+
+- **What makes a spend cheap is an anchor:** a small SHRINCS key whose 16-byte root sits in the
+  view key. One anchor serves one address.
+- **The four signatures** have witnesses of 751, 767, 783 and 783 bytes. The fifth is refused and
+  that address then spends on the fallback.
+- **A nearly empty pool costs a little.** Each address may use only 8 of the `N` anchors.
+  Simulated at `N = 1024`: 0.04% of spends fall back when half the pool is used, 1.7% at 80%,
+  4.0% at 90%.
+- **An empty pool:** the signer hands the server more anchors, 16 bytes each, up to 2^32 per
+  account. Until then spends fall back. The top-up format is not specified yet.
 
 **How big is the view key?**
 

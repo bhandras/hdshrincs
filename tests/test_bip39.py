@@ -134,6 +134,21 @@ class Bip39(unittest.TestCase):
         for n, size in ((256, 4197), (1024, 16485), (4096, 65637), (65535, 1048661)):
             self.assertEqual(37 + 16 * (n + 4), size)
 
+    def test_faq_limits(self):
+        """The index widths quoted in the README FAQ."""
+        seed = bip39.seed_from_words(WORDS)
+        small = dict(n=8, k=8, depth=1, m=1)
+        ho.Signer(seed, account=2**32 - 1, **small).view.script_pubkey(2**32 - 1)
+        with self.assertRaises(ValueError):
+            ho.Signer(seed, account=2**32, **small)
+        with self.assertRaises(ValueError):
+            ho.Signer(seed, **small).view.script_pubkey(2**32)
+        with self.assertRaises(ValueError):
+            ho.Signer(seed, **{**small, "m": 2**16})
+        # The anchor and stateless counts are 2 bytes each in the view key.
+        view = ho.Signer(seed, **small).view.encode()
+        self.assertEqual((view[33:35], view[35:37]), (b"\x00\x08", b"\x00\x01"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

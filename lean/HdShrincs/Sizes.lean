@@ -96,6 +96,13 @@ theorem stateless_sig : statelessSig 10 13 5 35 9 = 5777 := by decide
 theorem p2mr_stateless : p2mrStateless = 5884 := by decide
 theorem p2mr_stateless_over_proof : p2mrStateless = p2mrFallback + 1465 := by decide
 theorem view_hash_only_1024_64 : viewHashOnly 1024 64 = 17445 := by decide
+/-- The view keys quoted in the README FAQ. -/
+theorem view_hash_only_64_4 : viewHashOnly 64 4 = 1125 := by decide
+theorem view_hash_only_1024_4 : viewHashOnly 1024 4 = 16485 := by decide
+/-- Third signature of one address. `statefulSig q` holds for `q` below the anchor depth. The
+last leaf, `q` equal to the depth, has the same path length as the one before it, so the fourth
+signature at depth 3 is also 783 bytes (measured in `tests/test_bip39.py`). -/
+theorem p2mr_third_signature : p2mrFast 3 2 = 783 := by decide
 theorem xpub_1024 : xpubBytes 1024 = 16433 := by decide
 
 /-- The formula reproduces every measured proof size (1, 2, 4, 8, 16 outputs). -/

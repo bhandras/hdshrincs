@@ -199,6 +199,16 @@ signer contacts that will later be spent. After a restore from seed alone the si
 which leaves were used. It must use the fallback for every existing address and generate a new pool
 from randomness that is not in the seed. This is the SHRINCS rule for lost state.
 
+\paragraph{Seed from BIP39 words.} The 32-byte seed can come from an existing BIP39
+backup~\cite{bip39}. Let $s$ be the 64-byte BIP39 seed of the words and
+$G_k(s)=\mathrm{HMAC\text{-}SHA512}(k,s)$. The wallet seed is the first 32 bytes of $G_k(s)$ with
+the key $k=\texttt{"HD-SHRINCS seed"}$. BIP32 computes $G_{k'}(s)$ with
+$k'=\texttt{"Bitcoin seed"}$ at the same place, so one set of words can back a BIP32 wallet and
+this one. The two outputs are independent when HMAC-SHA512 under two
+distinct public keys is modelled as two independent random functions of $s$. The words restore
+the view key and every address. They do not restore the signing state, so the rule above applies
+to a wallet restored from words.
+
 \section{Security model}\label{sec:model}
 
 A wallet scheme is $(\mathsf{Gen},\mathsf{Addr},\mathsf{Spend},\mathsf{Verify})$ with
@@ -288,7 +298,8 @@ proof bytes.
 
 \section{Theorems}\label{sec:proofs}
 
-Both theorems are for one wallet and a classical adversary. $I$ is the size of the index space
+Both theorems are for one wallet and a classical adversary. Section~\ref{sec:qrom} treats a
+quantum adversary for the hash-only mode. $I$ is the size of the index space
 ($2^{32}$ in the prototype) and $q_{fb}$ the number of fallback queries.
 
 \begin{theorem}[W-UF]\label{thm:uf}
@@ -1154,6 +1165,9 @@ Zero-Knowledge Proofs for Hierarchical Deterministic Wallets'', ePrint 2026/1508
 list, 28 March 2026.
 \bibitem{bip360} ``BIP 360: Pay to Merkle Root (P2MR)'', draft v0.13.0, \texttt{bitcoin/bips}, 2026.
 \bibitem{bip32} P.~Wuille, BIP32: Hierarchical Deterministic Wallets.
+\bibitem{bip39} M.~Palatinus, P.~Rusnak, A.~Voisine, S.~Bowe, ``Mnemonic code for generating
+deterministic keys'', BIP~39, 2013.
+
 \bibitem{zhandry15} M.~Zhandry, ``A note on the quantum collision and set equality problems'',
 Quantum Information \& Computation 15(7\&8), 2015; arXiv:1312.1027.
 \bibitem{cfhl21} K.-M.~Chung, S.~Fehr, Y.-H.~Huang, T.-N.~Liao, ``On the compressed-oracle technique,
