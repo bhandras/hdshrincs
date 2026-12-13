@@ -667,8 +667,8 @@ leaf. Remark~\ref{rem:slot} gives the reason the blind is not in the slot. The o
 the leaf, as the draft's verifier does, so no second opcode is needed and neither is the proof,
 AES or relation~\eqref{eq:rel}. A fallback spend is a 5{,}777-byte stateless signature and a
 5{,}884-byte witness, against 4{,}419 with the proof. The view key is $37+16(N+M)$ bytes. The
-prototype implements the stateless signature with the draft's parameters ($k=10$, $a=13$, $d=5$,
-$h'=9$) and simplified hash framing; it is not the reference code.
+prototype makes and checks the stateless signature with the draft's reference code ($k=10$,
+$a=13$, $d=5$, $h'=9$).
 
 A fallback spend reveals $\mathit{pkseed}'_{m_i}$ and $S_{m_i}$. Two fallback spends therefore link
 exactly when they use the same key, and $F$ fallback spends give $F(F-1)/(2M)$ linked pairs in

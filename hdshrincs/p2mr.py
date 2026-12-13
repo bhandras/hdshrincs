@@ -43,8 +43,8 @@ import hmac
 
 from . import bitcoin as btc
 from . import pool
-from . import stateless
 from .pool import F, TAG, prf, u32
+from .vendor import shrincs as ref
 
 LEAF_VERSION = 0xC0
 CONTROL_BYTE = LEAF_VERSION | 1
@@ -202,11 +202,12 @@ def verify(script_pubkey, msg, stack):
     if key is not None:
         _, pkseed, sl_root, sf_root = key
         signed = signed_msg(leaf, msg)
-        if sig[:1] == stateless.INDICATOR:
-            # A stateless signature also covers the stateful-root slot, as in
-            # the draft, where the verifier prepends sf_root to the message.
-            return stateless.verify(pkseed, sl_root, sf_root + signed, sig)
-        return pool.anchor_verify(sig, pkseed, sf_root, signed)
+        if sig[:1] == pool.W256.kind:       # lab anchor, not a SHRINCS signature
+            return pool.anchor_verify(sig, pkseed, sf_root, signed)
+        # The draft's verifier, unchanged. A stateless signature (first byte
+        # 0xFF) is checked against sl_root with sf_root prepended to the
+        # message, a stateful one against sf_root.
+        return ref.shrincs_verify(signed, sig, pool.CTX, pkseed + sl_root + sf_root)
     if len(script) == 34 and script[0] == 0x20 and script[-1] == OP_CHECKHDPROOF:
         if pool.zk is None:
             raise RuntimeError("run ./build.sh first")

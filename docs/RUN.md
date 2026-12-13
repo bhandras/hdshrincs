@@ -9,6 +9,9 @@ python3 examples/07_bip39_restore.py
 python3 -m unittest discover -s tests
 ```
 
+The hash-only examples take under a minute each and the tests a few minutes: stateless keys and
+signatures use the SHRINCS reference code, which is slow in Python.
+
 ## Optional proof engine
 
 Install Git, CMake and a C compiler. [build.sh](../build.sh) downloads a pinned

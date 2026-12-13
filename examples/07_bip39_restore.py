@@ -1,8 +1,8 @@
 """BIP39 words to an HD-SHRINCS hash-only wallet, and a restore from the words alone.
 
-HYPOTHETICAL OPCODE: OP_CHECKSHRINCS (0xBB) does not exist. The stateless
-signature is a stand-in with the SHRINCS draft's parameters and sizes, not the
-reference code. The funding outpoint is fake. Nothing here talks to a node.
+HYPOTHETICAL OPCODE: OP_CHECKSHRINCS (0xBB) does not exist. The signatures
+are the SHRINCS draft's, made with its reference code, which takes about ten
+seconds per stateless signature in Python. The funding outpoint is fake. Nothing here talks to a node.
 The words are the public BIP39 test mnemonic. They must never hold funds.
 Needs no C library.
 """

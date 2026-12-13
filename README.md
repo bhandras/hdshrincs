@@ -15,8 +15,8 @@ output format. A larger stateless signature lets the wallet spend after it exhau
 the available keys or loses its signing state.
 
 > **Research only. Never use real funds or wallet backups.** The prototype uses hypothetical Bitcoin
-> rules. The anchor signatures are the SHRINCS draft's, made with its reference code. The stateless
-> signature is still a simplified stand-in. It has had no independent human cryptographic review.
+> rules. The anchor and stateless signatures are the SHRINCS draft's, made with its reference code.
+> It has had no independent human cryptographic review.
 
 [Example usage](#example-usage) · [FAQ](#faq) · [Security](#security-and-formal-verification) · [Paper](paper/hdshrincs.pdf) · [Specification](docs/SPEC.md)
 
@@ -42,7 +42,8 @@ all eight of its candidates.
 ## Example usage
 
 Run this Python 3.12 example from the repository root. It uses only the standard
-library, a public test seed and synthetic transaction digests.
+library, a public test seed and synthetic transaction digests. It takes about 20 seconds:
+the stateless keys and signature use the SHRINCS reference code, which is slow in Python.
 
 ```python
 from hashlib import sha256

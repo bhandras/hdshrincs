@@ -1,5 +1,6 @@
 """Tests for hdshrincs/hashonly.py and hdshrincs/stateless.py. Synthetic seeds only.
 The opcode is hypothetical. Nothing here needs the proof library."""
+import hashlib
 import sys
 import unittest
 from pathlib import Path
@@ -10,6 +11,7 @@ from hdshrincs import hashonly as ho
 from hdshrincs import p2mr
 from hdshrincs import pool
 from hdshrincs import stateless
+from hdshrincs.vendor import shrincs as ref
 
 SEED = bytes(range(32))
 MSG = b"m" * 32
@@ -27,6 +29,11 @@ def windows(stack):
 
 
 class Stateless(unittest.TestCase):
+    """The draft's stateless signature through stateless.Key, checked with
+    the draft's shrincs_verify. Each signature takes seconds in Python."""
+    ROOT = "329914a36b16817727059e15e7057326"
+    SIG = "6672c990e05b592a377e2977c6c4740f"     # SHA-256 of the signature, first 16 bytes
+
     @classmethod
     def setUpClass(cls):
         cls.key = stateless.Key(b"a" * 16, b"b" * 16, b"c" * 16)
@@ -35,6 +42,27 @@ class Stateless(unittest.TestCase):
     def test_size_matches_the_draft(self):
         self.assertEqual(stateless.SIG_BYTES, 1 + 16 + 2240 + 5 * 704)
         self.assertEqual(len(self.sig), 5777)
+
+    def test_matches_shrincs_sign(self):
+        self.assertEqual(self.key.root.hex(), self.ROOT)
+        self.assertEqual(hashlib.sha256(self.sig).hexdigest()[:32], self.SIG)
+        # shrincs_sign takes its stateless branch when there is no state.
+        seckey = b"a" * 16 + b"b" * 16 + b"c" * 16 + self.key.root + bytes([0, 1]) + bytes(16)
+        self.assertEqual(ref.shrincs_sign(b"hello", b"", seckey, None, None), self.sig)
+        key = b"c" * 16 + self.key.root + bytes(16)
+        self.assertEqual(self.key.public_key, key)
+        self.assertTrue(ref.shrincs_verify(b"hello", self.sig, b"", key))
+        # A changed stateful slot changes the message the signature covers.
+        self.assertFalse(ref.shrincs_verify(b"hello", self.sig, b"", key[:32] + b"x" * 16))
+
+    def test_context(self):
+        sig = self.key.sign(b"hello", b"wallet context")
+        self.assertTrue(stateless.verify(b"c" * 16, self.key.root, b"hello", sig, b"wallet context"))
+        self.assertFalse(stateless.verify(b"c" * 16, self.key.root, b"hello", sig))
+        self.assertFalse(stateless.verify(b"c" * 16, self.key.root, b"hello", self.sig,
+                                          b"wallet context"))
+        with self.assertRaises(ValueError):
+            self.key.sign(b"hello", bytes(256))
 
     def test_verify_and_reject(self):
         root = self.key.root

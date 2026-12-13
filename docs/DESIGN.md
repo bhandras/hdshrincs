@@ -45,9 +45,13 @@ constructor changes key derivation, so increasing it cannot extend an existing p
 ## Hash-only P2MR
 
 [hashonly.py](../hdshrincs/hashonly.py) and [p2mr.py](../hdshrincs/p2mr.py) construct
-the scripts. The w = 16 anchor signatures are the SHRINCS draft's, made with the vendored
-reference implementation. [stateless.py](../hdshrincs/stateless.py) models the fallback
-signature, which does not interoperate with the reference implementation yet.
+the scripts. The w = 16 anchor signatures and the stateless signatures are the SHRINCS draft's,
+made with the vendored reference implementation. [stateless.py](../hdshrincs/stateless.py) wraps
+it for the fallback signature (FORS k = 10 trees of height 13, a hypertree of 5 XMSS layers of
+height 9, WOTS-TW with w = 16). A fallback key is `pk_seed || sl_root || zeros(16)`. It is not
+`shrincs_keygen` output, because it has no stateful part, so the wrapper writes out the stateless
+branch of `shrincs_sign`. Verification is the draft's `shrincs_verify`, unchanged. The draft's
+budget for this parameter set is 2^40 signatures per key.
 
 ### The leaf
 

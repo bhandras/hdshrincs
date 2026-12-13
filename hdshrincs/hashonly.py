@@ -98,8 +98,7 @@ class Signer:
         script = self.view.fallback_script(i)
         _, hashes, _, leaf, _ = p2mr._tree(self.view.base, i, script)
         key = self._keys[self.view.key_index(i)]
-        sf_slot = p2mr.parse_key_script(script)[3]
-        sig = key.sign(sf_slot + p2mr.signed_msg(leaf, msg))
+        sig = key.sign(p2mr.signed_msg(leaf, msg))      # covers zeros(16) || message
         return [sig, script, p2mr._control([p2mr.merkle(hashes, 0)[0]])]
 
 

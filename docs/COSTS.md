@@ -60,7 +60,7 @@ These are workload averages. An address can run out of candidates much earlier.
 
 ## Hash-only timings
 
-These are historical prototype measurements. The `M` values differ from the README example.
+Timings are from the Python prototype on one machine. The `M` values differ from the README example.
 
 | | Value |
 |---|---|
@@ -69,9 +69,9 @@ These are historical prototype measurements. The `M` values differ from the READ
 | P2MR fast witness | 751 bytes, 767 after one fee bump, 495 with w = 256 |
 | View key, N = 1,024, M = 64 | 17,445 bytes (proof mode: 16,433) |
 | View key, N = 1,024, M = 1,024 | 32,805 bytes |
-| Stateless key generation | 287,743 hash calls, 0.23 s in Python |
-| Stateless signing | 1,398,253 hash calls, about 1.1 to 1.2 s in Python |
-| Stateless verification | about 1,560 hash calls (1,526 to 1,601 over 4 signatures), 1.3 ms in Python |
+| Stateless key generation | 287,743 hash calls, about 1.6 to 1.8 s with the Python reference code |
+| Stateless signing | 1,684,470 hash calls, about 9 to 10 s with the Python reference code |
+| Stateless verification | about 1,500 hash calls (1,468 and 1,618 over 2 signatures), about 10 ms in Python |
 
 `M` is a trade. A larger `M` means fewer links between fallback spends and a larger view key. Each
 extra key costs 16 view key bytes and one stateless key generation.

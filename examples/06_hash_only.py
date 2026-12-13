@@ -1,8 +1,8 @@
 """Hash-only mode: the fallback leaf is a SHRINCS key, so no proof and no second opcode.
 
-HYPOTHETICAL OPCODE: OP_CHECKSHRINCS (0xBB) does not exist. The stateless
-signature is a stand-in with the SHRINCS draft's parameters and sizes, not the
-reference code. The funding outpoint is fake. Nothing here talks to a node.
+HYPOTHETICAL OPCODE: OP_CHECKSHRINCS (0xBB) does not exist. The signatures
+are the SHRINCS draft's, made with its reference code, which takes about ten
+seconds per stateless signature in Python. The funding outpoint is fake. Nothing here talks to a node.
 Synthetic seed only.
 """
 import hashlib
