@@ -527,3 +527,29 @@ Checked: 24 / 8 / 18 / 13 tests, all six examples, `lake build`. New tests:
 `test_self_made_key_does_not_fit_a_slot` (hash-only).
 Not checked: nobody has refereed the changed proofs. The stateless half of the search on the old
 leaf was argued, not run.
+
+## 2026-12-13: second referee pass on the hash-only proofs
+
+Prompt and report: `docs/research/codex/referee-hashonly2-prompt.md`, `referee-hashonly2-answer.md`.
+The referee (astra 6.3, high) got the current section and Lean files, not the first report.
+
+Verdict: both bounds stand. No missing probability term. Lean statement correct and not vacuous.
+
+| Finding | Kind | Repair |
+|---|---|---|
+| Slot reduction generated its own wallet, but the slot game supplies the wallet | proof gap | reduction runs on the supplied wallet |
+| H2 missed a guess of a leaf script made before that leaf is opened and checked afterwards | proof gap | the event is now "query before first opening"; same `q_a q_H / 2^128` |
+| Rule A did not say the chosen anchor is unassigned | missing hypothesis | added to Rule A. `Signer._take` already does this |
+| Slot bound used `q_H`, which counts the 32-byte hashes | wrong counter | `q_16`, evaluations of the 16-byte hash |
+| "Similar running time" is false for the PRF adversary, which derives all `I` indices | presentation | stated in the theorem |
+| "18 bytes shorter" not explained | presentation | 16 for the field, 2 for push and drop |
+| PRF key count did not match the prototype | accounting | see below |
+
+PRF count. The prototype derives keys in a chain: wallet seed, then account key, then `C` and all
+secrets. That is three replacements per wallet. The W-UNL bound is now
+`3 (q_a + 1) Adv_prf + (2 q_a q_H + (q_a (K+1))^2) / 2^128`. This replaces the `2 q_a + 3` in the
+entry above. The native theorem's PRF count (`2 Adv_prf` per wallet) has the same mismatch with the
+prototype and was not touched.
+
+Not done: no third pass on these repairs. The referee's suggestion to enlarge the Lean digest
+types for symbolic values was not taken; the types are already abstract.

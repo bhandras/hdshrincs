@@ -310,10 +310,12 @@ Hash-only mode (`tests/test_hashonly.py`, no proof library needed):
 - Both theorems are restated and proved on paper: view-key holders cannot spend, and spends are
   unlinkable except that fallback spends show which of the `M` stateless keys they use.
 - The case split of the first one is machine-checked (`lean/HdShrincs/HashOnly.lean`).
-- One referee pass by a second model. It found a wrong hash term, a missing signing limit and two
-  false steps in the unlinkability proof. All are repaired. The repaired version was not re-refereed.
-- The blind-slot weakness found during the proofs is fixed by the constant-slot leaf. This change
-  came after the referee pass. See "Blind slots" in "Hash-only mode".
+- Two referee passes by a second model. The first found a wrong hash term, a missing signing limit
+  and two false steps in the unlinkability proof. The second, on the repaired version with the
+  constant-slot leaf, found no wrong bound and five smaller proof gaps. All are repaired. The last
+  repairs were not refereed again.
+- The blind-slot weakness found during the proofs is fixed by the constant-slot leaf. See "Blind
+  slots" in "Hash-only mode".
 - The stateless signature is a stand-in, not the SHRINCS reference code.
 
 **Not proved for the proof fallback on P2MR.** The original two theorems are stated for the native
@@ -604,7 +606,6 @@ From the paper:
 4. Specify top-up: epochs, index ranges, descriptor format.
 5. Human cryptographic review.
 6. Replace the stateless stand-in with the SHRINCS reference code.
-7. A second referee pass on the repaired hash-only proofs.
 
 ## References
 

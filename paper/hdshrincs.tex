@@ -209,7 +209,8 @@ The signer is stateful and honest about state. A leaf signs once.
 \paragraph{Rule A (allocation).} At the first fast spend of address $i$ the signer chooses its
 anchor as a function of three things only: the \emph{set} of pick indices of $i$, the set of
 anchor indices already assigned, and fresh coins. It does not look at anchor contents or at the
-order of the picks. If every pick is assigned to another address the spend returns $\bot$. Later
+order of the picks. The anchor it chooses is a pick of $i$ that is not assigned to another
+address. If every pick is assigned to another address the spend returns $\bot$. Later
 fast spends of $i$ use the same anchor, up to its $d+1$ leaves. ``Uniform among the unassigned
 picks'' is such a rule and is what the prototype does.
 
@@ -686,12 +687,15 @@ $\Root(p'_{k},\mu,\sigma)=0^{16}$. Advantage $\Adv^{\mathrm{slot}}$.
 
 \begin{remark}[Why the blind is not in a root slot]\label{rem:slot}
 Both verifiers end by comparing the slot with an output of $\Hs$. With the constant in the slot,
-a win needs a query to $\Hs$ that returns $0^{16}$, so
-$\Adv^{\mathrm{slot}}\le q_H/2^{128}$ when $\Hs$ is a random oracle. The bound does not depend on
-the number of addresses, anchors or keys.
+a win needs an evaluation of $\Hs$ that returns $0^{16}$, so
+$\Adv^{\mathrm{slot}}\le q_{16}/2^{128}$ when $\Hs$ is a random oracle. Here $q_{16}$ counts all
+evaluations of $\Hs$, including key generation and the final verification; it is not the $q_H$ of
+Theorem~\ref{thm:uf-ho}, which counts the 32-byte hashes. The bound does not depend on the number
+of addresses, anchors, keys or wallets.
 
 An earlier version of this encoding put the blind into the unused slot and had no separate blind:
-$o_{i,j}=(\mathit{pkseed}_a,b_{i,j},T_a)$ and $f_i=(p'_k,S_k,b'_i)$, 18 bytes shorter. That loses
+$o_{i,j}=(\mathit{pkseed}_a,b_{i,j},T_a)$ and $f_i=(p'_k,S_k,b'_i)$. That script is 18 bytes
+shorter: 16 for the field and 2 for the push and drop opcodes. It loses
 security against a holder of the view key. Many leaves carry the same seed, each with its own
 blind, and all hashes of the signature schemes are keyed with the seed only. For a fallback leaf:
 build a stateful key under the honest seed $p'_k$, keep its first one-time key, and vary the node
@@ -712,19 +716,22 @@ Let the wallet answer at most $2^{40}$ fallback queries per stateless key. Let $
 number of evaluations of $\PRF(C,\cdot)$ needed to derive the leaf scripts of all $I$ indices, and
 let $q_H$ count all queries to $\mathsf{L}$, $\mathsf{B}$ and $\mathsf{S}$, including those of the
 game. Under Assumptions~\ref{as:ro}--\ref{as:sig}, \ref{as:sl} and~\ref{as:slot}, for every
-adversary $\mathcal{A}$ there are adversaries with similar running time such that
+adversary $\mathcal{A}$ there are adversaries such that
 \[
  \Adv^{\mathrm{w\text{-}uf}}(\mathcal{A}) \;\le\;
  \Adv^{\mathrm{sig}} + \Adv^{\mathrm{sl}} + \Adv^{\mathrm{slot}}
  + \Adv^{\mathrm{prf}}_{q_{gen}} + \frac{(I(K+1))^2}{2^{129}} + \frac{q_H^2}{2^{257}} .
 \]
+The three signature adversaries run in about the time of $\mathcal{A}$ and the game. The PRF
+adversary does not run $\mathcal{A}$: it derives the blinds of all $I$ indices and looks for a
+repeat.
 \end{theorem}
 \begin{proof}
 \emph{Key event.} Let $E_C$ be the event, over the key generation, that two of the $I(K+1)$ leaf
-scripts of the wallet are equal. A distinguisher that has oracle access to $\PRF(C,\cdot)$ and
-generates the anchors and stateless keys itself can test $E_C$ with $q_{gen}$ evaluations. Under a
-random function two equal scripts need equal blinds, which are 16-byte outputs on different
-inputs. So
+scripts of the wallet are equal. Two equal scripts have equal blinds, and the blinds are 16-byte
+outputs of $\PRF(C,\cdot)$ on different inputs. A distinguisher with oracle access to
+$\PRF(C,\cdot)$ can test for two equal blinds with at most $q_{gen}$ evaluations and no signature
+keys. So
 $\Pr[E_C]\le\Adv^{\mathrm{prf}}_{q_{gen}}+(I(K+1))^2/2^{129}$.
 
 \emph{Hash event.} Call \textsf{Bad} the event that two distinct queried inputs, by the adversary
@@ -743,6 +750,8 @@ $E_C$ and \textsf{Bad} the hypotheses of the Lean theorem \lean{HashOnly.forgery
 $H'$ and $i^\ast$. \lean{hb}: another input with a digest of the tree of $i^\ast$ is either queried,
 which is \textsf{Bad}, or unqueried, and then its value is a fresh symbol. \lean{hsm}: the same
 argument for $\mathsf{S}$, for every recorded $(i,m)$ and every leaf script $s$ of address $i$.
+The signer did not evaluate $\mathsf{S}(\mathsf{L}(s),m)$ for the leaves it did not use; under $H'$
+such a value is a symbol that no other input reaches, so \lean{hsm} holds for it too.
 \lean{hone}: a script of another address is not a leaf of $i^\ast$ by $\lnot E_C$. The theorem
 speaks about the submitted witness $w^\ast=(\sigma^\ast,s^\ast,\cdot)$ and the value
 $\mu^\ast=\mathsf{S}(\mathsf{L}(s^\ast),m^\ast)$ that the verifier computed. It gives one of four
@@ -772,7 +781,9 @@ where the limit of $2^{40}$ per key is used. The messages signed under key $k$ a
 $0^{16}\|\mathsf{S}(\mathsf{L}(f_i),m)$ for fallback queries $(i,m)$ with $k_i=k$. If the output
 were one of them, then $f_i$ has the seed and root of $f_{i^\ast}$ and
 $\mu^\ast=\mathsf{S}(\mathsf{L}(f_i),m)$, which case (b) excludes.
-\emph{Cases (c) and (d).} A reduction that generates the whole wallet itself outputs
+\emph{Cases (c) and (d).} A reduction receives a wallet with all its secret keys from the game of
+Assumption~\ref{as:slot}, runs $\mathcal{A}$ on its view key, answers spend queries with the
+secret keys, and outputs
 $(a_{i^\ast,j},\,T_{a_{i^\ast,j}}\|\mu^\ast,\sigma^\ast)$ in case (c) and
 $(k_{i^\ast},\mu^\ast,\sigma^\ast)$ in case (d), and wins the game of Assumption~\ref{as:slot}.
 \end{proof}
@@ -796,7 +807,7 @@ Let $q_a$ be the number of distinct indices the adversary names in any query. Un
 Assumptions~\ref{as:ro} and~\ref{as:prf} and Rule A,
 \[
  \Adv^{\mathrm{w\text{-}unl}}(\mathcal{A}) \;\le\;
- (2q_a+3)\,\Adv^{\mathrm{prf}} + \frac{2\,q_a\,q_H + (q_a(K+1))^2}{2^{128}} .
+ 3(q_a+1)\,\Adv^{\mathrm{prf}} + \frac{2\,q_a\,q_H + (q_a(K+1))^2}{2^{128}} .
 \]
 The bound does not depend on the unforgeability of either signature.
 \end{theorem}
@@ -804,10 +815,12 @@ The bound does not depend on the unforgeability of either signature.
 Apply these hybrids to each game.
 \begin{description}[nosep,leftmargin=1.5em]
 \item[H1.] Replace $\PRF(C,\cdot)$ by a random function: once in the real game, once per wallet in
-the ideal game. Seeds, blinds, pick sets and key indices are now uniform and independent. The
-prototype also derives the anchor secrets and the stateless secrets from the wallet seed, with two
-more PRF keys; replace those too. That is at most three keys in the real game and two per wallet in
-the ideal game, whose shared stateless keys are uniform by definition.
+the ideal game. Seeds, blinds, pick sets and key indices are now uniform and independent. That is
+$q_a+1$ replacements for the scheme as described, where $C$ and the secrets are sampled. The
+prototype derives them in a chain: the wallet seed gives an account key, and the account key gives
+$C$, the anchor secrets and the stateless secrets. Replace those two PRFs first, in that order.
+That is three replacements per wallet, $3(q_a+1)$ in all. $\Adv^{\mathrm{prf}}$ is taken for the
+largest number of evaluations any of these keys sees.
 \item[H2.] Let $n=q_a(K+1)$ be the number of leaves of the queried addresses. Call a pair of leaves
 \emph{bad} if they are in one address and have equal seeds, or in two addresses and have equal
 blinds. Anchor indices within an address are distinct and the two seed families are derived
@@ -818,13 +831,14 @@ most one leaf per seed value.
 Now sample every leaf digest $\mathsf{L}(o_{i,j})$, $\mathsf{L}(f_i)$ uniformly and independently,
 and program $\mathsf{L}$ on the script when the leaf is first opened. Branch digests are computed
 from the leaf digests as before. The adversary sees a difference only if there is a bad pair or if
-it queries $\mathsf{L}$ on a script that is still unopened at the end. An unopened script contains
-a blind that no answer depends on, so it can be sampled at the end of the game and compared with
-the earlier guesses. A query names one seed, and with no bad pair at most one unopened leaf per
-address has it. So a query hits with probability at most $q_a/2^{128}$, and the step costs at most
-$(q_aq_H+\binom{n}{2})/2^{128}$ per game.
+it queries $\mathsf{L}$ on a script before that leaf is first opened. That includes a guess that
+is checked against a later opening, and a guess made before the address is first named. At the
+time of such a query the blind of an unopened leaf is uniform and no earlier answer depends on it.
+A query names one seed, and in an address with distinct seeds at most one leaf has it. So a query
+hits with probability at most $q_a/2^{128}$. Both events are bounded without conditioning on each
+other, and the step costs at most $(q_aq_H+\binom{n}{2})/2^{128}$ per game.
 \end{description}
-After H2 couple the two games: the same oracles, the same per-address digests and blinds, the same
+After H2 couple the two games, with no conditioning on the events above: the same oracles, the same per-address digests and blinds, the same
 stateless keys and key indices, and the same pick sets and Rule A coins for the real wallet and
 the scheduler. By induction over the queries the answers are then identically distributed.
 $\mathsf{Addr}(i)$ returns a function of per-address uniform digests. Refusals coincide, because
@@ -832,7 +846,8 @@ the scheduler runs the real wallet's allocation. The first fast spend of address
 with a fresh blind, shows per-address sibling digests and a signature under an anchor whose seed,
 root and randomness appear in no earlier answer: in the ideal game because the anchor belongs to
 $W_i$, in the real game because Rule A assigns an anchor to one address and, after H2, unopened
-leaves do not depend on anchors. Sorted branches show no left or right. If $K$ is not a power of
+leaves do not depend on anchors. Both games give the newly assigned anchor the same fresh key
+material and signing coins. Sorted branches show no left or right. If $K$ is not a power of
 two the length of the path shows the depth of the leaf, which is a function of its position, and
 the position has the same uniform law in both games by Lemma~\ref{lem:pos}. Later fast spends of
 $i$ show the same script and path and continue that anchor's signing state. A fallback spend of
@@ -903,7 +918,12 @@ the Lean conclusion was not tied to the submitted witness. This version contains
 were not refereed again. The referee saw the earlier leaf, with the blind in the unused root
 slot. The move to a constant slot (Remark~\ref{rem:slot}) and the changes it made to the
 statements and proofs came after that pass. The search described in Remark~\ref{rem:slot} follows
-the referee's description and was checked on the prototype for the stateful verifier only. Its prompts and answers are in \texttt{docs/research/codex/}.
+the referee's description and was checked on the prototype for the stateful verifier only. A
+second pass on the changed section found no wrong bound. It found that the slot reduction must run
+on the wallet it is given, that hybrid H2 missed a guess made before a later opening, that Rule A
+did not say the chosen anchor is unassigned, that the slot bound counts 16-byte hash evaluations,
+and that the count of PRF keys did not match the prototype. These are repaired here. There was no
+third pass. Its prompts and answers are in \texttt{docs/research/codex/}.
 Nothing here has had human cryptographic review.
 
 \begin{thebibliography}{9}
