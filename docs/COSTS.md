@@ -1,0 +1,144 @@
+# Costs and measurements
+
+Unless specified, these are hash-only P2MR numbers with eight choices, anchor depth
+three, four stateless keys and `w = 16`. The inputs include 41 non-witness bytes.
+The [FAQ test](../tests/test_bip39.py) checks the README wallet and transaction sizes.
+
+## View key
+
+`37 + 16(N + M)` bytes in hash-only mode, `49 + 16N` in the native format. That is 16 bytes per
+anchor. A BIP32 xpub is 78 bytes for any number of addresses.
+
+| Maximum fast addresses `N` | View key, `M = 4` |
+|---:|---:|
+| 64 | 1,125 B |
+| 256 | 4,197 B |
+| 1,024 | 16,485 B |
+| 4,096 | 65,637 B |
+| 65,535 (the most one view key holds) | 1,048,661 B |
+
+## P2MR spending costs
+
+The [P2MR](../examples/05_p2mr.py) and [hash-only](../examples/06_hash_only.py)
+examples show the size calculations. Plain SHRINCS is an estimate. Fees use the
+stated example rate and round up to whole satoshis.
+
+| Input | Witness bytes | vbytes | Fee at 10 sat/vB | Inputs per 1M vB |
+|---|---:|---:|---:|---:|
+| P2TR key spend | 66 | 57.50 | 575 sat | 17,391 |
+| One SHRINCS key in a P2MR leaf, no HD (computed, not built) | 605 | 192.25 | 1,923 sat | 5,201 |
+| HD-SHRINCS normal spend | 751 | 228.75 | 2,288 sat | 4,371 |
+| HD-SHRINCS normal spend, w = 256 anchors | 495 | 164.75 | 1,648 sat | 6,069 |
+| HD-SHRINCS proof fallback | 4,419 | 1,145.75 | 11,458 sat | 872 |
+| HD-SHRINCS hash-only fallback | 5,884 | 1,512.00 | 15,120 sat | 661 |
+
+A whole payment, one input and two outputs:
+
+| Transaction | vsize | Fee at 10 sat/vB |
+|---|---:|---:|
+| Taproot key spend | 154 vB | 1,540 sat |
+| HD-SHRINCS normal spend | 326 vB | 3,260 sat |
+| HD-SHRINCS hash-only fallback | 1,609 vB | 16,090 sat |
+
+- HD costs 146 bytes per spend over a plain SHRINCS key on P2MR: four 32-byte hashes in the
+  control block, plus 18 bytes for the blind in the key leaf.
+- The w = 256 row costs 8.5 times the verification hashing, and the opcode must accept a signature
+  parameter set that is not in the SHRINCS draft.
+
+## How often does the fallback matter?
+
+With 1,024 anchors and eight candidates per address, the [simulation](research/codex/alloc-answer.md#pool-of-1024)
+measured the following cumulative fallback rates for random requests and a uniform
+free choice (policy A). Load counts requests divided by pool size. It includes requests
+that fell back, so it differs from the fraction of assigned anchors.
+
+| Load | 50% | 80% | 90% | 100% |
+|---|---:|---:|---:|---:|
+| Requests using fallback | 0.044% | 1.689% | 3.976% | 7.689% |
+
+These are workload averages. A particular invoice can lose all its candidates much earlier.
+
+## Hash-only timings
+
+These are historical prototype measurements. The `M` values differ from the README example.
+
+| | Value |
+|---|---|
+| Stateless signature | 5,777 bytes |
+| P2MR fallback witness | 5,884 bytes. Per input 6,048 WU, 1,512.00 vB |
+| P2MR fast witness | 751 bytes, 767 after one fee bump, 495 with w = 256 |
+| View key, N = 1,024, M = 64 | 17,445 bytes (proof mode: 16,433) |
+| View key, N = 1,024, M = 1,024 | 32,805 bytes |
+| Stateless key generation | 287,743 hash calls, 0.23 s in Python |
+| Stateless signing | 1,398,253 hash calls, about 1.1 to 1.2 s in Python |
+| Stateless verification | about 1,560 hash calls (1,526 to 1,601 over 4 signatures), 1.3 ms in Python |
+
+`M` is a trade. A larger `M` means fewer links between fallback spends and a larger view key. Each
+extra key costs 16 view key bytes and one stateless key generation.
+
+## Native format costs
+
+Per input at 10 sat/vB, from `examples/02_spend_and_fee_bump.py`. The output type is hypothetical.
+
+| Input type | Weight (WU) | vbytes | Fee (sat) |
+|---|---:|---:|---:|
+| P2TR key spend | 230 | 57.50 | 575 |
+| Plain SHRINCS (548 sig + 48 pk) | 765 | 191.25 | 1,913 |
+| HD-SHRINCS fast | 831 | 207.75 | 2,078 |
+| HD-SHRINCS fallback | 4,563 | 1,140.75 | 11,408 |
+
+The first fee bump adds 16 bytes (16 WU).
+
+## Smaller signatures: w = 256 anchors
+
+`Signer(..., wots=pool.W256)` builds anchors with digits of 8 bits: 16 chains of up to 255 steps
+instead of 32 chains of up to 15. The default stays `W16`, the SHRINCS draft set. The verifier reads
+the set from the first byte of the signature. Byte layout: `SPEC.md`, "Anchor parameter sets".
+
+The same seed gives different anchors and addresses for the two sets.
+
+| | w = 16 | w = 256 |
+|---|---:|---:|
+| Stateful signature, first leaf | 548 | 292 |
+| Native fast witness, K = 8 | 663 | 407 |
+| Native fast witness, serialized with length prefixes | 667 | 411 |
+| P2MR fast witness, K = 8 | 751 | 495 |
+| Per input weight / vbytes, native | 831 / 207.75 | 575 / 143.75 |
+| Per input weight / vbytes, P2MR | 915 / 228.75 | 659 / 164.75 |
+| Chain hash calls in one verification | 240 | 2,040 |
+| Chain hash calls to sign (after grinding) | 240 | 2,040 |
+| Chain hash calls to generate one one-time leaf | 480 | 4,080 |
+| Signer grinding, expected trials | 65.7 | 748.0 |
+| Signer grinding, measured mean over 300 signatures | not measured | 735 |
+| Python prototype verify time, one spend | 0.3 ms | 2.0 ms |
+
+Verification time, **estimate**. Assumptions:
+
+- One SHA-256 compression per chain step. The prototype uses two, because its hash labels are long.
+- About 118 ns per hash, measured on an Apple M2 Pro with `openssl speed sha256` at 55-byte inputs.
+- Chain hashing only. Not measured against Schnorr, so there is no Schnorr comparison here.
+
+| | w = 16 | w = 256 |
+|---|---:|---:|
+| Chain hashing, one spend | about 0.03 ms | about 0.24 ms |
+| Inputs in 1,000,000 vbytes of P2MR spends | about 4,371 | about 6,070 |
+| Chain hashing for that block, one core | about 0.12 s | about 1.5 s |
+
+What it costs:
+
+- 8.5 times the verification hashing, and about 11 times the signer grinding.
+- It is not in the SHRINCS draft. An opcode would have to accept this parameter set.
+- No parameter-specific security analysis was done here (see [proof coverage](PROOFS.md)).
+
+The SHRINCS draft names this lever (raise `WOTS_C_CHAIN_BITS`, which lowers `WOTS_C_CHAIN_COUNT`)
+and declines it. In its rationale for the parameters, it says the change would raise key generation
+and signing cost, and would raise worst-case verification cost per signature byte above that of
+the stateless component. Our numbers agree:
+
+| | w = 16 | w = 256 |
+|---|---:|---:|
+| Chain calls to verify | 240 | 2,040 |
+| Signature bytes | 548 | 292 |
+| Chain calls per signature byte | 0.44 | 7.0 |
+
+About 16 times more per signature byte.

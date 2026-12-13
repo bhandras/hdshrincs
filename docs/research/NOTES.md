@@ -1,4 +1,9 @@
-# SHRINCS-HD: pooled anchors with a hidden fallback
+# HD-SHRINCS research log
+
+> Historical experiments and review notes follow in chronological order. Early sizes, file
+> names and proof claims refer to earlier versions. For the current design see the
+> [guide](../DESIGN.md), [measurements](../COSTS.md) and [proof coverage](../PROOFS.md).
+> The [codex directory](codex/) keeps the original prompts, reports and simulation code.
 
 "The gist" below means an earlier private prototype from the same line of work. Its `hidden/` circuit is `hdshrincs/zk/proof.c` here.
 
