@@ -375,7 +375,9 @@ Assumption~\ref{as:spr}.
 \end{proof}
 
 \begin{remark}[What the bound says]
-The 16-byte hash term has no factor for the number of addresses or anchors. The 32-byte destination term depends on $I$. That is the purpose of the salt in every hash input. The factor $4K$ comes from the model
+The per-address salt keeps the number of addresses and anchors out of the 16-byte hash term.
+The 32-byte destination term still depends on the index space size $I$.
+The factor $4K$ comes from the model
 used in Lean, where node hashes carry a height but no index; the prototype also hashes the node
 index, which would reduce $4K$ to a small constant. This native result covers one wallet and classical adversaries. Across $u$ wallets the fixed constant $c$ gives one-wayness $u$ targets
 (Remark~\ref{rem:f}).

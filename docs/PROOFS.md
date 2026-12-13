@@ -17,8 +17,9 @@ The quantum model allows superposition queries to the public hashes. Wallet requ
 | P2MR with proof fallback | Both open for this encoding | Open | Script binding and [three verifier cases](https://github.com/bhandras/hdshrincs/pull/5) |
 | Native, shared proof across inputs | Single-input theorems do not cover the batch | Open | Size arithmetic and [ordered opening binding](https://github.com/bhandras/hdshrincs/pull/4) |
 
-The linked PRs contain the additional Lean results. The paper gives conditional arguments. No independent human cryptographic review has been reported.
-The [Lean inventory](../lean/README.md) lists the exact statements and hypotheses.
+The table includes results from the linked PRs. The [Lean inventory on main](https://github.com/bhandras/hdshrincs/blob/main/lean/README.md)
+lists the merged statements and their hypotheses.
+The paper gives conditional arguments. No independent human cryptographic review has been reported.
 The [TeX source](../paper/hdshrincs.tex) uses stable labels such as `thm:uf-ho` for the results below.
 
 ## How to read the proofs
@@ -51,6 +52,12 @@ Read *Security model*, the position lemma (`lem:pos`), then `thm:unl-ho` and `th
 The ideal wallets share an allocation scheduler so that refusals remain visible.
 In hash-only mode they also share the stateless keys. A fallback reveals the key used.
 Amounts, timing, transaction structure, address reuse and the choice of path remain visible.
+
+**Quantum privacy limit.** Once another spend reveals the key, the estimated cost of
+finding a 16-byte blind is about `2^64` quantum hash queries for one exposed leaf digest,
+or `2^64 / sqrt(u)` for `u` exposed leaf digests under that same key.
+[Issue #1](https://github.com/bhandras/hdshrincs/issues/1) explains how this could
+link addresses and why the prototype keeps 16 bytes.
 
 The proof replaces secret derivations with random functions, then hides unopened leaves
 behind independent digests. Only then can it treat the first revealed position as uniform.

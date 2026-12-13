@@ -23,7 +23,7 @@ invoices without using a single signing key.
 2. **Receive.** For each invoice, the server derives an address that commits to eight candidate
    anchors and a fallback key. The server can recognize payments but has no signing keys.
 3. **Spend.** The signer picks an available candidate and reserves it for that address.
-   The spend reveals the chosen key and a proof that it was among the options.
+   The spend reveals the chosen key and a Merkle path showing it was one of the options.
 4. **Fall back.** If all eight candidates belong to other addresses, or the signer lost its
    record of used keys, it can still spend with a larger stateless signature.
 
@@ -100,6 +100,13 @@ No. Both let a server derive addresses without the signer. Here the server build
 spending policy from precomputed keys. It cannot derive an unlimited tree of fresh
 signing keys. The view key grows with the fast-spend budget.
 
+### Why not keep a Schnorr xpub and add one post-quantum backup key?
+
+That keeps everyday spends small. But as long as Schnorr alone can authorize a spend,
+anyone who can break Schnorr can bypass the backup. If the wallet moves to the backup
+path, every spend reveals the same key and links those payments. HD-SHRINCS lets the
+shop keep issuing addresses while the signer uses distinct hash-based keys for fast spends.
+
 ### What can an observer link?
 
 The view-key holder can track the entire account. For other observers, fast spends
@@ -126,8 +133,15 @@ A restored signer must use the fallback. See [Recovery](docs/RECOVERY.md).
 
 ### Could this run on Bitcoin today?
 
-No. This version assumes [P2MR](https://bips.dev/360/), a SHRINCS verification opcode
-and support for the larger signatures. The examples use synthetic transactions.
+No. The examples use synthetic transactions. Bitcoin would need [P2MR](https://bips.dev/360/),
+a SHRINCS verification opcode and a way to handle signatures larger than the
+[520-byte limit per stack element](https://bips.dev/342/).
+
+### Does HD-SHRINCS need its own soft fork?
+
+No extra fork is needed for hash-only derivation once Bitcoin supports SHRINCS
+spends on P2MR. The wallet chooses the candidate keys and nodes verify a script path.
+The optional zero-knowledge fallback would need an extra opcode to check the proof.
 
 ### Why does the paper say 663 bytes?
 
