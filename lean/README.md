@@ -59,3 +59,23 @@ The toolchain is pinned in `lean-toolchain`. With `elan` installed:
 cd lean
 lake build
 ```
+
+## P2MR with a proof leaf
+
+[ProofLeaf.lean](HdShrincs/ProofLeaf.lean) models the two parsed script templates in
+[`p2mr.verify`](../hdshrincs/p2mr.py). A key script accepts either signature kind,
+so a proof leaf and a key leaf give three cases.
+
+For a fresh index and message, `ProofLeaf.forgery_reduces` shows that an accepted
+payload contains one of the following.
+
+1. A stateful signature under a committed key on a fresh signed digest.
+2. A stateless signature accepted against the disabled slot of a committed key.
+3. A proof accepted for the address's own statement with a fresh leaf digest and
+   message pair as context.
+
+The theorem assumes honest tree shape, tree binding, separation of scripts across
+addresses and binding of the signed-message hash at the logged inputs. It compares
+against every leaf of each logged address. These hypotheses still need probability
+bounds for the concrete construction. The result leaves parsing, extraction, the
+primitive assumptions and the adaptive privacy proof outside Lean.
