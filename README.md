@@ -1,85 +1,95 @@
 # HD-SHRINCS
 
-**Watch-only wallets for hash-based Bitcoin signatures.**
+**BIP32-style watch-only address derivation for hash-based signatures.**
 
-A shop can issue a fresh address for every invoice while its signing device stays offline.
-[BIP32](https://bips.dev/32/) gives wallets this feature through an extended public key (xpub).
-HD-SHRINCS explores how to offer it with [SHRINCS](https://github.com/SHRINCS/shrincs-bip),
-a proposed hash-based signature scheme for Bitcoin.
+A [BIP32](https://bips.dev/32/) extended public key (xpub) lets a watch-only wallet derive
+non-hardened child public keys without the signer. [SHRINCS](https://github.com/SHRINCS/shrincs-bip)
+lacks the elliptic-curve operations that make this possible.
+
+HD-SHRINCS separates **address derivation** from **signing capacity**. A view key lets
+a watch-only wallet derive up to 2³² addresses per account. The signer assigns a key
+only when it spends, so deriving addresses consumes none of the signing capacity.
+
+The first fast spend adds **146 witness bytes** over a single SHRINCS key in the same
+output format. A larger stateless signature lets the wallet spend after it exhausts
+the available keys or loses its signing state.
 
 > **Research only. Never use real funds or wallet backups.** The prototype uses simplified
 > signatures and hypothetical Bitcoin rules. It has had no independent human cryptographic review.
 
-[Try it](#try-it) · [FAQ](#faq) · [Proof coverage](docs/PROOFS.md) · [Paper](paper/hdshrincs.pdf) · [Specification](docs/SPEC.md)
+[Example usage](#example-usage) · [FAQ](#faq) · [Security](#security-and-formal-verification) · [Paper](paper/hdshrincs.pdf) · [Specification](docs/SPEC.md)
 
 ## How it works
 
-The trick is to wait until **spending** to assign a signing key. Issuing an invoice costs
-nothing from the wallet's supply of fast spends. A shop can abandon thousands of unpaid
-invoices without using a single signing key.
+The hash-only variant uses a Pay to Merkle Root (P2MR) output for each address.
 
-1. **Set up.** The signer prepares a pool of small signing trees called *anchors*. It gives
-   the server a view key containing their public roots and the information needed for recovery spends.
-2. **Receive.** For each invoice, the server derives an address that commits to eight candidate
-   anchors and a fallback key. The server can recognize payments but has no signing keys.
-3. **Spend.** The signer picks an available candidate and reserves it for that address.
-   The spend reveals the chosen key and a Merkle path showing it was one of the options.
-4. **Fall back.** If all eight candidates belong to other addresses, or the signer lost its
-   record of used keys, it can still spend with a larger stateless signature.
+1. **View key.** The signer creates `N` small trees of one-time signing keys, called
+   *anchors*, and `M` stateless fallback keys. It exports their public roots, a chain
+   code and the pool parameters.
+2. **Address derivation.** For each index, the view key determines `K` distinct candidate
+   anchors and one fallback key. The address commits to these options in a Merkle tree.
+3. **Fast spend.** The signer selects an unassigned candidate uniformly at random and
+   reserves it for that address. The witness includes the signature, the selected key's
+   script and a Merkle path to the output root.
+4. **Fallback.** If the address has no available candidate, or the signer has lost
+   its state, the signer can use the stateless key committed to by that address.
 
-For example, a view key with 64 anchors can derive **2³² addresses** in one account.
-At most **64 distinct addresses** can use the fast path. Some may need the fallback sooner
-because their candidates overlap. The signer must remember which keys it used.
+With `N = 64` and `K = 8`, at most 64 distinct addresses can use the fast path.
+An address may need the fallback sooner if other addresses have already claimed
+all eight of its candidates.
 
-## Try it
+## Example usage
 
-Run from the repository root with Python 3.12. This example uses only the standard library.
-It models a payment locally using the **hash-only** variant of Pay to Merkle Root (P2MR).
-
-```sh
-python3 examples/06_hash_only.py
-```
-
-The example verifies a fast spend, simulates losing the signing device, then shows which
-recovery spends a chain observer can link. Here is the same API with a smaller walkthrough.
-Paste it into Python from the repository root.
+Run this Python 3.12 example from the repository root. It uses only the standard
+library, a public test seed and synthetic transaction digests.
 
 ```python
 from hashlib import sha256
 from hdshrincs import hashonly as hd, p2mr
 
-# Offline wallet. Only the encoded view key goes to the shop.
+# Initialize the signer and export the view key.
 seed = sha256(b"public demo seed").digest()
-wallet = hd.Signer(seed, n=64, k=8, depth=3, m=4)
-view_key = wallet.view.encode()
+params = dict(n=64, k=8, depth=3, m=4)
+signer = hd.Signer(seed, **params)
+view_key = signer.view.encode()
 
-# Shop server. Issue invoice 7 without contacting the wallet.
-shop = hd.View.decode(view_key)
-print(shop.address(7))
-output = shop.script_pubkey(7)
+# Derive an address and its output script using only the view key.
+view = hd.View.decode(view_key)
+index = 7
+address = view.address(index)
+output = view.script_pubkey(index)
+print(address)
 
-# Offline wallet. Use a synthetic transaction digest for this demo.
-digest = sha256(b"spend invoice 7").digest()
-witness = wallet.spend(7, digest)
+# Sign and verify a fast spend.
+digest = sha256(b"fast spend").digest()
+witness = signer.spend(index, digest)
 assert hd.verify(output, digest, witness)
 print(p2mr.witness_size(witness))  # 751
 
-# After losing signing state, spend a different coin using the fallback.
-restored = hd.Signer(seed, n=64, k=8, depth=3, m=4, restored=True)
-digest = sha256(b"spend invoice 9").digest()
-witness = restored.spend_stateless(9, digest)
-assert hd.verify(shop.script_pubkey(9), digest, witness)
+# Restore without signing state and spend a different output.
+restored = hd.Signer(seed, restored=True, **params)
+index = 9
+digest = sha256(b"fallback spend").digest()
+witness = restored.spend_stateless(index, digest)
+assert hd.verify(view.script_pubkey(index), digest, witness)
 print(p2mr.witness_size(witness))  # 5884
 ```
 
-The signer stores its state in memory. Recreating it from the same seed without
-`restored=True` risks signing twice with a one-time key. The [restore example](examples/07_bip39_restore.py)
+The prototype stores signing state in memory. Recreating the signer from the seed
+without `restored=True` risks reusing a one-time key. The [restore example](examples/07_bip39_restore.py)
 shows why this matters.
 
-## What does it cost?
+Run the full example to see which fallback spends a chain observer can link.
 
-The example exports **1,125 bytes** once. Each additional anchor adds 16 bytes to the
-view key. Increasing the pool size leaves the fast witness the same size.
+```sh
+python3 examples/06_hash_only.py
+```
+
+## Performance and trade-offs
+
+The encoded view key takes `37 + 16(N + M)` bytes, or **1,125 bytes** in this example.
+With `K` fixed, each additional anchor costs 16 bytes in the view key and leaves
+the fast witness size unchanged.
 
 | Spend | Serialized witness | Per input |
 |---|---:|---:|
@@ -96,16 +106,16 @@ of script that hide the key behind a per-address random value.
 
 ### Is this a drop-in replacement for a BIP32 xpub?
 
-No. Both let a server derive addresses without the signer. Here the server builds a
-spending policy from precomputed keys. It cannot derive an unlimited tree of fresh
-signing keys. The view key grows with the fast-spend budget.
+No. A BIP32 xpub supports recursive public derivation. An HD-SHRINCS view key
+derives addresses by combining precomputed commitments. Its size grows with the
+number of distinct addresses that can use the fast path.
 
 ### Why not keep a Schnorr xpub and add one post-quantum backup key?
 
-That keeps everyday spends small. But as long as Schnorr alone can authorize a spend,
-anyone who can break Schnorr can bypass the backup. If the wallet moves to the backup
-path, every spend reveals the same key and links those payments. HD-SHRINCS lets the
-shop keep issuing addresses while the signer uses distinct hash-based keys for fast spends.
+A Schnorr path keeps spends small, but anyone who can break Schnorr can bypass
+the backup while that path remains valid. Spending through a shared backup key
+also links those spends. HD-SHRINCS uses a distinct hash-based anchor for each
+address that takes the fast path.
 
 ### What can an observer link?
 
@@ -116,7 +126,7 @@ Amounts, timing and transaction history can still link payments.
 
 ### What happens when the pool runs out?
 
-Receiving continues. If no candidate is free, `spend()` raises `LookupError`.
+Address derivation continues. If no candidate is free, `spend()` raises `LookupError`.
 The caller can use `spend_stateless()`. Pool top-ups are still a design question.
 
 ### Can I bump the fee?
@@ -149,11 +159,22 @@ The paper starts with a native research format. Its first fast witness is 663 by
 before Bitcoin framing. This guide uses a P2MR script tree, which takes 751 bytes
 including framing. The [design guide](docs/DESIGN.md) compares all three variants.
 
-## Explore the research
+## Security and formal verification
+
+The [paper](paper/hdshrincs.pdf) analyzes two properties for a single wallet.
+Can a view-key holder forge a spend? Can an observer without the view key link
+spends beyond what shared fallback keys and the allocation policy reveal?
+
+For hash-only P2MR, the paper considers classical and quantum adversaries.
+[Lean](lean/README.md) checks parts of the argument, including Merkle binding and
+the verifier cases. The probability bounds and the adaptive privacy argument
+remain on paper. [Proof coverage](docs/PROOFS.md) lists the assumptions and open
+questions for each variant.
+
+## Further reading
 
 - [Design](docs/DESIGN.md) explains how the wallet selects anchors and how the optional
   zero-knowledge proof changes recovery privacy.
-- [Proof coverage](docs/PROOFS.md) separates the security arguments in the [paper](paper/hdshrincs.pdf) from the [Lean results](lean/README.md) and open questions.
 - [Run the experiments](docs/RUN.md) lists all seven examples, the tests and the optional proof build.
 - [Specification](docs/SPEC.md) gives the byte layouts. [Research notes](docs/research/NOTES.md)
   record earlier designs and review history.
