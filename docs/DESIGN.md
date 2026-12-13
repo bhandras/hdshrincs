@@ -6,8 +6,8 @@ Changing the fallback changes the commitment and therefore the address.
 
 | Format | View key in bytes | First fast witness | Fallback witness | Fallback mechanism |
 |---|---:|---:|---:|---|
-| Hash-only P2MR | `37 + 16(N + M)` | 751 B | 5,884 B | Stateless signature |
-| P2MR with proof | `49 + 16N` | 751 B | 4,419 B | Zero-knowledge proof in a script leaf |
+| Hash-only P2MR | `37 + 16(N + M)` | 753 B | 5,886 B | Stateless signature |
+| P2MR with proof | `49 + 16N` | 753 B | 4,419 B | Zero-knowledge proof in a script leaf |
 | Native with proof | `49 + 16N` | 683 B | 4,399 B | Zero-knowledge proof in the native format |
 
 All three rows include Bitcoin witness framing, with eight choices and the default
@@ -35,7 +35,7 @@ flowchart TD
 The signer waits for a spend before assigning an anchor. It chooses uniformly among
 the candidates still free and remembers the assignment. Later signatures for the same
 address use the next leaf of that anchor. With depth three, the four serialized
-witnesses are 751, 767, 783 and 783 bytes. The fifth fast attempt raises
+witnesses are 753, 769, 785 and 785 bytes. The fifth fast attempt raises
 `RuntimeError` because that anchor is exhausted.
 
 For a new address with no free candidate the signer raises `LookupError`. Both cases
@@ -55,9 +55,10 @@ budget for this parameter set is 2^40 signatures per key.
 
 ### The leaf
 
-Fallback leaf script, 68 bytes, the same template as an option leaf:
+Fallback leaf script, 69 bytes, a CHECKSIGMUX leaf (leaf version 0xc2) with the same template as
+an option leaf:
 
-`<blind_i> OP_DROP <pk_seed_m || stateless_root_m || zeros(16)> OP_CHECKSHRINCS`
+`<blind_i> OP_DROP <FLAG_SHRINCS || pk_seed_m || stateless_root_m || zeros(16)> OP_CHECKSIG`
 
 - It is a SHRINCS key with the stateful part disabled. The stateful-root slot is the constant
   `zeros(16)`, as the SHRINCS draft suggests for disabling a component.
@@ -72,18 +73,25 @@ Fallback leaf script, 68 bytes, the same template as an option leaf:
   `pk_seed_m = PRF(C, "slseed", m)[:16]`, `blind_i = PRF(C, "slblind", i)[:16]`.
 - View key: `K (1) || C (32) || N (2) || M (2) || N anchor roots || M stateless roots`, which is
   `37 + 16(N + M)` bytes. No proof root.
-- `OP_CHECKSHRINCS` accepts either signature kind for the 48-byte key, as the draft's
+- CHECKSIGMUX assigns no scheme flags yet, so the SHRINCS flag (0x01) is a placeholder, as is the
+  signature's sigops cost. Until a SHRINCS flag is defined and active, CHECKSIGMUX lets any
+  non-empty signature pass for a key with an undefined flag: such a leaf would be anyone-can-spend.
+- The signature is the draft's, over the BIP 342 message with `key_version` set to the flag,
+  followed by a `hash_type` byte. CHECKSIGMUX allows stack elements of up to 6,000 bytes in its
+  leaves, enough for the 5,778-byte stateless signature. The proof leaf of the other P2MR variant
+  keeps leaf version 0xc0 and a hypothetical opcode (`OP_CHECKHDPROOF`).
+- The SHRINCS check accepts either signature kind for the 48-byte key, as the draft's
   `shrincs_verify` does. First signature byte `0xFF` is stateless: it is checked against the
   stateless-root slot, with the stateful-root slot prepended to the message. In the fallback leaf
-  that slot is `zeros(16)`, so the stateless signature signs `zeros(16) || signed_msg`. Any other kind is
+  that slot is `zeros(16)`, so the stateless signature signs `zeros(16) || sighash`. Any other kind is
   stateful and is checked against the stateful-root slot.
 
 ### Spends
 
 | Spend | Stack | Serialized witness |
 |---|---|---:|
-| Fast | signature 548, script 68, control block 129 | 751 (495 with w = 256) |
-| Fallback | stateless signature 5,777, script 68, control block 33 | 5,884 |
+| Fast | signature 548 and `hash_type`, script 69, control block 129 | 753 (497 with w = 256) |
+| Fallback | stateless signature 5,777 and `hash_type`, script 69, control block 33 | 5,886 |
 
 - Both P2MR variants use the same fast witness layout.
 - The fallback spend needs no signing state. It works for a signer restored from seed and for an

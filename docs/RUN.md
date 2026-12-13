@@ -39,7 +39,7 @@ use hash-only P2MR. Their wallet parameters vary.
 | [examples/02_spend_and_fee_bump.py](../examples/02_spend_and_fee_bump.py) | Builds a spend transaction, its weight and fee. An RBF bump costs 16 more bytes. Compares with P2TR and plain SHRINCS. |
 | [examples/03_restore_and_fallback.py](../examples/03_restore_and_fallback.py) | A restore with lost state must use the proof fallback. |
 | [examples/04_chain_observer.py](../examples/04_chain_observer.py) | What a chain observer can and cannot link. |
-| [examples/05_p2mr.py](../examples/05_p2mr.py) | P2MR (BIP 360) script trees with hypothetical opcodes. Witness stack items, fee bump, fallback, size table. |
+| [examples/05_p2mr.py](../examples/05_p2mr.py) | P2MR (BIP 360) script trees: CHECKSIGMUX key leaves with hypothetical scheme flags, and a hypothetical proof opcode. Witness stack items, fee bump, fallback, size table. |
 | [examples/06_hash_only.py](../examples/06_hash_only.py) | Hash-only mode. Fast spend, then stateless spends from a seed-only restore, which spends link, and a size table. Needs no `./build.sh`. |
 | [examples/07_bip39_restore.py](../examples/07_bip39_restore.py) | BIP39 words to a wallet, a restore with the original parameters, what the restored wallet can and must not do. Needs no `./build.sh`. |
 

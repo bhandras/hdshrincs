@@ -42,12 +42,12 @@ all eight of its candidates.
 ## Example usage
 
 Run this Python 3.12 example from the repository root. It uses only the standard
-library, a public test seed and synthetic transaction digests. It takes about 20 seconds:
+library, a public test seed and synthetic transactions. It takes about 20 seconds:
 the stateless keys and signature use the SHRINCS reference code, which is slow in Python.
 
 ```python
 from hashlib import sha256
-from hdshrincs import hashonly as hd, p2mr
+from hdshrincs import bitcoin as btc, hashonly as hd, p2mr
 
 # Initialize the signer and export the view key.
 seed = sha256(b"public demo seed").digest()
@@ -62,19 +62,26 @@ address = view.address(index)
 output = view.script_pubkey(index)
 print(address)
 
+# A synthetic transaction whose input 0 spends 100,000 sat from an output.
+def payment(output):
+    tx = btc.Tx(2, [btc.TxIn(sha256(output).digest(), 0)],
+                [btc.TxOut(99_000, b"\x51\x20" + bytes(32))])
+    return btc.TxContext(tx, 0, (btc.TxOut(100_000, output),))
+
 # Sign and verify a fast spend.
-digest = sha256(b"fast spend").digest()
-witness = signer.spend(index, digest)
-assert hd.verify(output, digest, witness)
-print(p2mr.witness_size(witness))  # 751
+txc = payment(output)
+witness = signer.spend(index, txc)
+assert hd.verify(output, txc, witness)
+print(p2mr.witness_size(witness))  # 753
 
 # Restore without signing state and spend a different output.
 restored = hd.Signer(seed, restored=True, **params)
 index = 9
-digest = sha256(b"fallback spend").digest()
-witness = restored.spend_stateless(index, digest)
-assert hd.verify(view.script_pubkey(index), digest, witness)
-print(p2mr.witness_size(witness))  # 5884
+output = view.script_pubkey(index)
+txc = payment(output)
+witness = restored.spend_stateless(index, txc)
+assert hd.verify(output, txc, witness)
+print(p2mr.witness_size(witness))  # 5886
 ```
 
 The prototype stores signing state in memory. Recreating the signer from the seed
@@ -96,9 +103,9 @@ the fast witness size unchanged.
 | Spend | Serialized witness | Per input |
 |---|---:|---:|
 | Taproot key spend, for comparison | 66 B | 57.50 vB |
-| Plain SHRINCS on P2MR, estimated | 605 B | 192.25 vB |
-| HD-SHRINCS, first fast spend | 751 B | 228.75 vB |
-| HD-SHRINCS, hash-only fallback | 5,884 B | 1,512.00 vB |
+| Plain SHRINCS on P2MR, estimated | 607 B | 192.75 vB |
+| HD-SHRINCS, first fast spend | 753 B | 229.25 vB |
+| HD-SHRINCS, hash-only fallback | 5,886 B | 1,512.50 vB |
 
 The extra **146 bytes** over plain SHRINCS pay for four 32-byte hashes and 18 bytes
 of script that hide the key behind a per-address random value.
@@ -145,9 +152,13 @@ A restored signer must use the fallback. See [Recovery](docs/RECOVERY.md).
 
 ### Could this run on Bitcoin today?
 
-No. The examples use synthetic transactions. Bitcoin would need [P2MR](https://bips.dev/360/),
-a SHRINCS verification opcode and a way to handle signatures larger than the
-[520-byte limit per stack element](https://bips.dev/342/).
+No. The examples use synthetic transactions. Bitcoin would need [P2MR](https://bips.dev/360/)
+and a SHRINCS scheme flag for [CHECKSIGMUX](https://github.com/pqc-workgroup/CHECKSIGMUX),
+whose leaves allow stack elements of up to 6,000 bytes instead of the
+[520-byte limit](https://bips.dev/342/). CHECKSIGMUX assigns no scheme flags yet, so the
+prototype's flags are placeholders. As drafted, CHECKSIGMUX accepts any non-empty signature for
+a key with an undefined flag, so until a SHRINCS flag is active these leaves would be
+anyone-can-spend.
 
 ### Does HD-SHRINCS need its own soft fork?
 
@@ -162,7 +173,7 @@ SHRINCS parameter set ([costs](docs/COSTS.md#smaller-signatures-w--256-anchors))
 ### Why does the paper say 679 bytes?
 
 The paper starts with a native research format. Its first fast witness is 679 bytes
-before Bitcoin framing. This guide uses a P2MR script tree, which takes 751 bytes
+before Bitcoin framing. This guide uses a P2MR script tree, which takes 753 bytes
 including framing. The [design guide](docs/DESIGN.md) compares all three variants.
 
 ## Security and formal verification

@@ -1,6 +1,7 @@
 """BIP39 words to an HD-SHRINCS hash-only wallet, and a restore from the words alone.
 
-HYPOTHETICAL OPCODE: OP_CHECKSHRINCS (0xBB) does not exist. The signatures
+Key leaves use CHECKSIGMUX with a HYPOTHETICAL scheme flag: CHECKSIGMUX
+assigns none yet. The signatures
 are the SHRINCS draft's, made with its reference code, which takes about ten
 seconds per stateless signature in Python. The funding outpoint is fake. Nothing here talks to a node.
 The words are the public BIP39 test mnemonic. They must never hold funds.
@@ -24,11 +25,11 @@ VECTOR = ("5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc1"
 COIN = hashlib.sha256(b"fake regtest funding tx").digest()
 
 
-def tx_digest(view, i):
-    """Digest of a fake one-input spend of address i."""
+def tx_digest(view, i, value=60_000):
+    """What a signature of a fake one-input spend of address i commits to."""
     tx = btc.Tx(2, [btc.TxIn(COIN, i)],
-                [btc.TxOut(60_000, b"\x51\x20" + bytes(range(32)))], 0)
-    return btc.sighash(tx, 0, [btc.TxOut(100_000, view.script_pubkey(i))])
+                [btc.TxOut(value, b"\x51\x20" + bytes(range(32)))], 0)
+    return btc.TxContext(tx, 0, (btc.TxOut(100_000, view.script_pubkey(i)),))
 
 
 def main():
@@ -90,9 +91,11 @@ def main():
     print(f"  address 0 was spent with anchor {a}. On the original device that anchor's")
     print(f"  next unused one-time leaf is {cold.pool._anchors[a].next}.")
     print(f"  A signer rebuilt without restored=True thinks it is {naive.pool._anchors[a].next}.")
-    stack2 = naive.spend(0, tx_digest(view, 2), anchor=a)
-    print(f"  It signs a second message with the used leaf, and the signature verifies: "
-          f"{ho.verify(view.script_pubkey(0), tx_digest(view, 2), stack2)}")
+    other = tx_digest(view, 0, value=50_000)    # another transaction spending address 0
+    stack2 = naive.spend(0, other, anchor=a)
+    ok = ho.verify(view.script_pubkey(0), other, stack2)
+    print(f"  It signs a second message with the used leaf, and the signature verifies: {ok}")
+    assert ok
     print("  One one-time key, two messages: others can now forge with it. Never do this.")
 
 

@@ -35,7 +35,7 @@ as BIP44 fixes its path.
 3. Re-derive the view key. It is identical to the old one.
 4. Scan addresses 0, 1, 2, ... for funds, with a gap limit as for BIP32. The prototype has no
    scanner.
-5. Spend what is found on the fallback path. Hash-only mode: 5,884 bytes per input. The native proof costs 4,395 bytes before framing, or several inputs can share one proof.
+5. Spend what is found on the fallback path. Hash-only mode: 5,886 bytes per input. The native proof costs 4,395 bytes before framing, or several inputs can share one proof.
    The P2MR proof fallback costs 4,419 bytes including framing.
 6. To get cheap spends back, move the funds to a wallet made from new words.
 

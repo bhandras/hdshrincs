@@ -1,5 +1,5 @@
 """Tests for hdshrincs/hashonly.py and hdshrincs/stateless.py. Synthetic seeds only.
-The opcode is hypothetical. Nothing here needs the proof library."""
+The CHECKSIGMUX scheme flag is hypothetical. Nothing here needs the proof library."""
 import hashlib
 import sys
 import unittest
@@ -14,7 +14,14 @@ from hdshrincs import stateless
 from hdshrincs.vendor import shrincs as ref
 
 SEED = bytes(range(32))
-MSG = b"m" * 32
+
+
+def txc(view, i, tag=b"m"):
+    """A one-input transaction spending address i. The tag picks the funding
+    outpoint, so another tag is another message."""
+    tx = btc.Tx(2, [btc.TxIn(hashlib.sha256(tag).digest(), 0)],
+                [btc.TxOut(90_000, b"\x51\x20" + bytes(32))], 0)
+    return btc.TxContext(tx, 0, (btc.TxOut(100_000, view.script_pubkey(i)),))
 
 
 def flip(b, pos):
@@ -91,7 +98,7 @@ class HashOnly(unittest.TestCase):
             by_key.setdefault(cls.view.key_index(i), []).append(i)
         (cls.a, cls.b), cls.c = next(v[:2] for v in by_key.values() if len(v) > 1), None
         cls.c = next(i for i in range(40) if cls.view.key_index(i) != cls.view.key_index(cls.a))
-        cls.st = {i: cls.cold.spend_stateless(i, MSG) for i in (cls.a, cls.b, cls.c)}
+        cls.st = {i: cls.cold.spend_stateless(i, txc(cls.view, i)) for i in (cls.a, cls.b, cls.c)}
 
     def test_view_key(self):
         self.assertEqual(len(self.cold.view.encode()), 37 + 16 * (16 + 4))
@@ -101,35 +108,42 @@ class HashOnly(unittest.TestCase):
 
     def test_fast_spend_unchanged(self):
         spk = self.view.script_pubkey(20)
-        st = self.cold.spend(20, MSG)
-        self.assertEqual([len(x) for x in st], [548, 68, 129])
-        self.assertEqual(p2mr.witness_size(st), 751)
-        self.assertTrue(ho.verify(spk, MSG, st))
-        bump = self.cold.spend(20, b"n" * 32)
-        self.assertEqual(p2mr.witness_size(bump), 767)
-        self.assertTrue(ho.verify(spk, b"n" * 32, bump))
+        st = self.cold.spend(20, txc(self.view, 20))
+        self.assertEqual([len(x) for x in st], [549, 69, 129])
+        self.assertEqual(p2mr.witness_size(st), 753)
+        self.assertTrue(ho.verify(spk, txc(self.view, 20), st))
+        bump = self.cold.spend(20, txc(self.view, 20, b"n"))
+        self.assertEqual(p2mr.witness_size(bump), 769)
+        self.assertTrue(ho.verify(spk, txc(self.view, 20, b"n"), bump))
 
     def test_stateless_spend(self):
-        spk = self.view.script_pubkey(self.a)
+        spk, c = self.view.script_pubkey(self.a), txc(self.view, self.a)
         st = self.st[self.a]
-        self.assertEqual([len(x) for x in st], [5777, 68, 33])
-        self.assertEqual(p2mr.witness_size(st), 5884)
-        self.assertTrue(ho.verify(spk, MSG, st))
-        self.assertFalse(ho.verify(spk, b"x" * 32, st))
-        self.assertFalse(ho.verify(self.view.script_pubkey(self.b), MSG, st))
-        for item, pos in ((0, 5), (0, 3000), (1, 3), (1, 20), (1, 40), (2, 0), (2, 9)):
+        self.assertEqual([len(x) for x in st], [5778, 69, 33])
+        self.assertEqual((st[0][-1], st[2][0]), (btc.SIGHASH_ALL, 0xC3))
+        self.assertEqual(p2mr.witness_size(st), 5886)
+        self.assertEqual(p2mr.sigops_budget(st), 5936)
+        self.assertEqual((self.a, hashlib.sha256(btc.witness_bytes(st)).hexdigest()),
+                         (0, "7a025edfe49343e281ffcaf290df62aaf292952cbae5be3fb0edcc11d0daf4a2"))
+        self.assertTrue(ho.verify(spk, c, st))
+        self.assertFalse(ho.verify(spk, c, st, sigops_cost=5937))
+        self.assertFalse(ho.verify(spk, txc(self.view, self.a, b"x"), st))
+        self.assertFalse(ho.verify(self.view.script_pubkey(self.b), txc(self.view, self.b), st))
+        for item, pos in ((0, 5), (0, 3000), (0, 5777), (1, 3), (1, 19), (1, 21), (1, 40),
+                          (2, 0), (2, 9)):
             bad = list(st)
             bad[item] = flip(st[item], pos)
-            self.assertFalse(ho.verify(spk, MSG, bad), (item, pos))
+            self.assertFalse(ho.verify(spk, c, bad), (item, pos))
 
     def test_fallback_leaf_slots(self):
         # Stateful part disabled with the constant. The blind is outside the
         # key, so the root slots of a fallback leaf do not depend on the address.
         keys = set()
         for i in range(40):
-            blind, pkseed, sl_root, sf_root = p2mr.parse_key_script(self.view.fallback_script(i))
+            blind, pkseed, sl_root, sf_root, flag = p2mr.parse_key_script(
+                self.view.fallback_script(i))
             m = self.view.key_index(i)
-            self.assertEqual(sf_root, p2mr.DISABLED)
+            self.assertEqual((sf_root, flag), (p2mr.DISABLED, p2mr.FLAG_SHRINCS))
             self.assertEqual((pkseed, sl_root), (self.view.key_seed(m), self.view.stateless[m]))
             keys.add((pkseed, sl_root, sf_root))
         self.assertLessEqual(len(keys), 4)
@@ -137,37 +151,37 @@ class HashOnly(unittest.TestCase):
     def test_self_made_key_does_not_fit_a_slot(self):
         # A stateful key made by someone else under the honest seed, tried on
         # the fallback leaf. Its root would have to equal the constant.
-        spk = self.view.script_pubkey(self.a)
+        spk, c = self.view.script_pubkey(self.a), txc(self.view, self.a)
         st = self.st[self.a]
-        _, pkseed, _, sf_root = p2mr.parse_key_script(st[1])
+        _, pkseed, _, sf_root, flag = p2mr.parse_key_script(st[1])
         own = pool.Anchor(b"z" * 32, pkseed, 3)
-        signed = p2mr.signed_msg(p2mr.leaf_hash(st[1]), MSG)
+        signed = p2mr.key_sighash(c, p2mr.leaf_hash(st[1], p2mr.MUX_LEAF), flag, btc.SIGHASH_ALL)
         sig = own.sign(signed)
         self.assertTrue(pool.anchor_verify(sig, pkseed, own.root, signed))
         self.assertNotEqual(own.root, sf_root)
-        self.assertFalse(ho.verify(spk, MSG, [sig, st[1], st[2]]))
+        self.assertFalse(ho.verify(spk, c, [sig + b"\x01", st[1], st[2]]))
 
     def test_paths_do_not_cross(self):
-        spk = self.view.script_pubkey(self.a)
-        fast = self.cold.spend(self.a, MSG)
+        spk, c = self.view.script_pubkey(self.a), txc(self.view, self.a)
+        fast = self.cold.spend(self.a, c)
         st = self.st[self.a]
-        self.assertTrue(ho.verify(spk, MSG, fast))
+        self.assertTrue(ho.verify(spk, c, fast))
         # a stateless signature against an option leaf, a stateful one against the fallback leaf
-        self.assertFalse(ho.verify(spk, MSG, [st[0], fast[1], fast[2]]))
-        self.assertFalse(ho.verify(spk, MSG, [fast[0], st[1], st[2]]))
+        self.assertFalse(ho.verify(spk, c, [st[0], fast[1], fast[2]]))
+        self.assertFalse(ho.verify(spk, c, [fast[0], st[1], st[2]]))
 
     def test_linking_is_exactly_by_stateless_key(self):
         a, b, c = self.st[self.a], self.st[self.b], self.st[self.c]
         # same key: the 32 key bytes are visible in both
         shared = windows(a) & windows(b)
-        self.assertIn(a[1][19:35], shared)                  # pk_seed
-        self.assertIn(a[1][35:51], shared)                  # stateless root
+        self.assertIn(a[1][20:36], shared)                  # pk_seed
+        self.assertIn(a[1][36:52], shared)                  # stateless root
         self.assertEqual(a[1][19:], b[1][19:])              # the whole key push
         self.assertNotEqual(a[1][1:17], b[1][1:17])         # blinds differ
         # another key: nothing in common
         self.assertFalse(windows(a) & windows(c))
         # a fast spend shares nothing with any stateless spend
-        fast = self.cold.spend(21, MSG)
+        fast = self.cold.spend(21, txc(self.view, 21))
         for st in (a, b, c):
             self.assertFalse(windows(fast) & windows(st))
 
@@ -175,15 +189,16 @@ class HashOnly(unittest.TestCase):
         lost = ho.Signer(SEED, n=16, k=8, depth=3, m=4, restored=True)
         self.assertEqual(lost.view, self.cold.view)
         with self.assertRaises(LookupError):
-            lost.spend(self.c, MSG)
-        self.assertTrue(ho.verify(self.view.script_pubkey(self.c), MSG, self.st[self.c]))
+            lost.spend(self.c, txc(self.view, self.c))
+        self.assertTrue(ho.verify(self.view.script_pubkey(self.c), txc(self.view, self.c),
+                                  self.st[self.c]))
         small = ho.Signer(SEED, n=8, k=8, depth=1, m=1)
         for i in range(8):
-            small.spend(i, MSG)
+            small.spend(i, txc(small.view, i))
         with self.assertRaises(LookupError):
-            small.spend(8, MSG)
-        st = small.spend_stateless(8, MSG)
-        self.assertTrue(ho.verify(small.view.script_pubkey(8), MSG, st))
+            small.spend(8, txc(small.view, 8))
+        st = small.spend_stateless(8, txc(small.view, 8))
+        self.assertTrue(ho.verify(small.view.script_pubkey(8), txc(small.view, 8), st))
 
     def test_addresses(self):
         spks = {self.view.script_pubkey(i) for i in range(30)}
@@ -195,9 +210,11 @@ class HashOnly(unittest.TestCase):
 
     def test_w256_fast_spend(self):
         cold = ho.Signer(SEED, n=16, k=8, depth=1, m=1, wots=pool.W256)
-        st = cold.spend(0, MSG)
-        self.assertEqual(p2mr.witness_size(st), 495)
-        self.assertTrue(ho.verify(cold.view.script_pubkey(0), MSG, st))
+        st = cold.spend(0, txc(cold.view, 0))
+        self.assertEqual(p2mr.witness_size(st), 497)
+        self.assertTrue(ho.verify(cold.view.script_pubkey(0), txc(cold.view, 0), st))
+        view = ho.View.decode(cold.view.encode(), pool.W256)
+        self.assertEqual(view.script_pubkey(0), cold.view.script_pubkey(0))
 
 
 if __name__ == "__main__":

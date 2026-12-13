@@ -1,14 +1,15 @@
 """Hash-only HD-SHRINCS on P2MR. Research model only.
 
 The same addresses as `p2mr.py`, with a different fallback leaf. Nothing here
-needs the proof, AES or a second opcode. `OP_CHECKSHRINCS` is still
+needs the proof, AES or a second opcode. Both leaves are CHECKSIGMUX key
+leaves (leaf version 0xC2) under the SHRINCS scheme flag, which is still
 hypothetical.
 
 view key = K, chain code C, N anchor roots, M stateless roots: 37 + 16(N + M) bytes.
 address  = P2MR tree of K option leaves and one fallback leaf.
 
-Option leaf:    <blind> OP_DROP <pk_seed_a || zeros(16) || anchor_root> OP_CHECKSHRINCS    (as p2mr.py)
-Fallback leaf:  <blind> OP_DROP <pk_seed_m || stateless_root_m || zeros(16)> OP_CHECKSHRINCS
+Option leaf:    <blind> OP_DROP <flag || pk_seed_a || zeros(16) || anchor_root> OP_CHECKSIG    (as p2mr.py)
+Fallback leaf:  <blind> OP_DROP <flag || pk_seed_m || stateless_root_m || zeros(16)> OP_CHECKSIG
 
 The fallback leaf is a SHRINCS key whose stateful part is disabled the way the
 draft suggests: the stateful-root slot is the constant zeros(16). The blind is
@@ -42,13 +43,14 @@ class View:
                 + b"".join(b.anchors) + b"".join(self.stateless))
 
     @classmethod
-    def decode(cls, data):
+    def decode(cls, data, wots=pool.W16):
+        """`wots` is the anchor parameter set, a wallet parameter (see pool.View)."""
         k, chain = data[0], data[1:33]
         n, m = int.from_bytes(data[33:35], "big"), int.from_bytes(data[35:37], "big")
         if len(data) != 37 + 16 * (n + m) or not m:
             raise ValueError("bad view key")
         roots = [data[37+16*t:53+16*t] for t in range(n + m)]
-        return cls(pool.View(chain, bytes(16), k, tuple(roots[:n])), tuple(roots[n:]))
+        return cls(pool.View(chain, bytes(16), k, tuple(roots[:n]), wots), tuple(roots[n:]))
 
     def key_index(self, i):
         return int.from_bytes(prf(self.base.chain, b"slpick", u32(i))[:8], "big") % len(self.stateless)
@@ -85,21 +87,24 @@ class Signer:
                           prf(secret, b"sl-prf", u32(t))[:16],
                           prf(base.chain, b"slseed", u32(t))[:16])
             for t in range(m)]
-        self.view = View(pool.View(base.chain, bytes(16), base.k, base.anchors),
+        self.view = View(pool.View(base.chain, bytes(16), base.k, base.anchors, base.wots),
                          tuple(key.root for key in self._keys))
 
-    def spend(self, i, msg, anchor=None):
-        """Fast path, [signature, script, control]. LookupError when the
-        address has no free anchor or the signer was restored from seed."""
-        return p2mr.spend(self.pool, i, msg, anchor, self.view.fallback_script(i))
+    def spend(self, i, txc, anchor=None, hash_type=btc.SIGHASH_ALL):
+        """Fast path, [signature, script, control] for input txc.index of
+        txc.tx. LookupError when the address has no free anchor or the signer
+        was restored from seed."""
+        return p2mr.spend(self.pool, i, txc, anchor, self.view.fallback_script(i), hash_type)
 
-    def spend_stateless(self, i, msg):
+    def spend_stateless(self, i, txc, hash_type=btc.SIGHASH_ALL):
         """Fallback, [signature, script, control]. Needs no signing state."""
         script = self.view.fallback_script(i)
         _, hashes, _, leaf, _ = p2mr._tree(self.view.base, i, script)
         key = self._keys[self.view.key_index(i)]
-        sig = key.sign(p2mr.signed_msg(leaf, msg))      # covers zeros(16) || message
-        return [sig, script, p2mr._control([p2mr.merkle(hashes, 0)[0]])]
+        signed = p2mr.key_sighash(txc, leaf, p2mr.FLAG_SHRINCS, hash_type)
+        sig = key.sign(signed)                          # covers zeros(16) || message
+        return [sig + bytes([hash_type]), script,
+                p2mr._control(p2mr.MUX_LEAF, [p2mr.merkle(hashes, 0)[0]])]
 
 
 verify = p2mr.verify

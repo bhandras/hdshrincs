@@ -343,7 +343,9 @@ serialized with length prefixes).
   (section 3), so no anchor signature starts with it.
 - Anything else: the draft's `shrincs_verify(msg, sig, CTX, pkseed || zeros(16) || root)`.
 
-Nothing else in the witness formats changes. The native fast witness and the P2MR stack have the same
+This is the native format's rule. A P2MR key leaf names the scheme in its CHECKSIGMUX flag instead
+(`FLAG_W256` or `FLAG_SHRINCS`, "P2MR encoding"), and the verifier dispatches on the flag. Nothing
+else in the witness formats changes. The native fast witness and the P2MR stack have the same
 fields.
 
 ### Account derivation
@@ -359,38 +361,51 @@ anchors and different addresses.
 
 Source: `hdshrincs/p2mr.py`. Tests: `tests/test_p2mr.py`. Example: `examples/05_p2mr.py`.
 
-The same address, expressed as a BIP 360 (draft v0.13.0) script tree. Both opcodes are
-HYPOTHETICAL. `OP_CHECKSHRINCS` (`0xBB`) and `OP_CHECKHDPROOF` (`0xBC`) sit in BIP 342 OP_SUCCESS
-slots and do not exist. The verifier here is a template matcher, not a script interpreter. This
-encoding is separate from the native format in sections 5 to 8.
+The same address, expressed as a BIP 360 (draft v0.13.0) script tree. Key leaves follow
+[CHECKSIGMUX](https://github.com/pqc-workgroup/CHECKSIGMUX) (commit `81bcdb2`): leaf version `0xC2`,
+where `OP_CHECKSIG` takes a public key `flag || pubkey_data` and the flag names the signature
+scheme. CHECKSIGMUX assigns no flags yet, so the two used here are HYPOTHETICAL placeholders:
+`FLAG_SHRINCS = 0x01` for the draft's SHRINCS and `FLAG_W256 = 0xFE` for the lab `W256` anchors
+(their own scheme, see "Anchor parameter sets"). They avoid `0x02`, which a companion draft in the
+same CHECKSIGMUX commit proposes for BIP 340 Schnorr. Under CHECKSIGMUX a key with an undefined flag
+succeeds unconditionally on any non-empty signature, so until a SHRINCS flag is defined and active,
+these key leaves would be anyone-can-spend. They must not hold funds. The proof leaf keeps leaf version `0xC0` and the
+HYPOTHETICAL `OP_CHECKHDPROOF` (`0xBC`) in a BIP 342 OP_SUCCESS slot. The verifier here is a template
+matcher, not a script interpreter. This encoding is separate from the native format in sections 5
+to 8.
 
 ### Leaf scripts
 
-Option leaf, 68 bytes: `<blind> OP_DROP <pk_seed || zeros(16) || anchor_root> OP_CHECKSHRINCS`.
-One per pick `j`, with `a = picks[j]`:
+Option leaf, 69 bytes, leaf version `0xC2`:
+`<blind> OP_DROP <flag || pk_seed || zeros(16) || anchor_root> OP_CHECKSIG`. One per pick `j`, with
+`a = picks[j]`:
 
 | Offset | Bytes | Field |
 |---:|---:|---|
 | 0 | 1 | `0x10` (push 16) |
 | 1 | 16 | `blind = blinds[j]` |
 | 17 | 1 | `0x75` `OP_DROP` |
-| 18 | 1 | `0x30` (push 48) |
-| 19 | 16 | `pk_seed = view.pkseed(a)` |
-| 35 | 16 | `zeros(16)` (stateless-root slot, disabled) |
-| 51 | 16 | `root = view.anchors[a]` (stateful-root slot) |
-| 67 | 1 | `0xBB` `OP_CHECKSHRINCS` |
+| 18 | 1 | `0x31` (push 49) |
+| 19 | 1 | `flag`: `FLAG_SHRINCS`, or `FLAG_W256` for a pool of `W256` anchors |
+| 20 | 16 | `pk_seed = view.pkseed(a)` |
+| 36 | 16 | `zeros(16)` (stateless-root slot, disabled) |
+| 52 | 16 | `root = view.anchors[a]` (stateful-root slot) |
+| 68 | 1 | `0xAC` `OP_CHECKSIG` |
 
-The 48-byte push has the layout of a SHRINCS key `pk_seed || sl_root || sf_root`. The unused slot
-is the public constant `zeros(16)`. The SHRINCS draft describes disabling only the stateful part
-this way (`sf_root = zeros(16)`). A zero stateless root is an HD-SHRINCS extension: the draft's
-`shrincs_verify` accepts the key, but the draft's text does not cover it, and the draft requires a
-signing key to be `shrincs_keygen` output, which always has both roots. Option-leaf and
+The 48 bytes after the flag have the layout of a SHRINCS key `pk_seed || sl_root || sf_root`. The
+unused slot is the public constant `zeros(16)`. The SHRINCS draft describes disabling only the
+stateful part this way (`sf_root = zeros(16)`). A zero stateless root is an HD-SHRINCS extension: the
+draft's `shrincs_verify` accepts the key, but the draft's text does not cover it, and the draft
+requires a signing key to be `shrincs_keygen` output, which always has both roots. Option-leaf and
 fallback-leaf keys are made by per-component key generation instead (section 3, "Hash-only mode on
 P2MR"). Its security rests on the "Disabled slots" assumption of the paper. The blind
 is a per-address nonce. It is pushed and dropped: it is in the leaf hash and used for nothing else.
 It is not in a root slot, so a view-key holder has one target per seed, not one per leaf.
 
-Fallback leaf, 34 bytes:
+The flag is not in the view key. The anchor parameter set is a wallet parameter like `N`, `K` and
+the depth: `View.decode(data, wots)` takes it, and a wrong one gives other addresses.
+
+Fallback leaf, 34 bytes, leaf version `0xC0`:
 
 | Bytes | Field |
 |---:|---|
@@ -401,71 +416,106 @@ Fallback leaf, 34 bytes:
 
 ### Tree and hashing
 
-- `leaf_hash(s) = tagged_hash("TapLeaf", [0xC0] || varint(len(s)) || s)`.
+- `leaf_hash(s, v) = tagged_hash("TapLeaf", [v] || varint(len(s)) || s)`, with `v = 0xC2` for an
+  option leaf and `v = 0xC0` for the proof leaf.
 - `branch(a, b) = tagged_hash("TapBranch", min(a, b) || max(a, b))`, children sorted
   lexicographically.
 - `options_root` is the balanced Merkle root over the `K` option leaf hashes in order of `j`.
-- `root = branch(options_root, leaf_hash(fallback_script))`.
+- `root = branch(options_root, leaf_hash(fallback_script, v))`.
 - Option leaves are at depth `1 + log2 K` (4 at K = 8). The fallback leaf is at depth 1.
 - scriptPubKey: `[0x52][0x20] || root`. Witness version 2, the root is the program. No internal key.
 - `K` must be a power of two (the signer already requires it).
 
 ### Signed message
 
-`signed_msg(leaf, msg) = tagged_hash("HdShrincs/p2mr/lab-v1", leaf || msg)`. It stands in for the
-BIP 342 sighash, which commits to the leaf hash. `msg` is the caller's transaction digest, for
-example `bitcoin.sighash`.
+A key-leaf signature is `signature_data || hash_type`. `hash_type` is one of the BIP 341 values
+`0x01`, `0x02`, `0x03`, `0x81`, `0x82`, `0x83`. CHECKSIGMUX does not allow `SIGHASH_DEFAULT`, so
+there is no 64-byte form. The scheme signs the BIP 342 message with `key_version = flag`:
+
+`key_sighash = tagged_hash("TapSighash", 0x00 || SigMsg(hash_type, 1) || leaf_hash || flag || 0xffffffff)`
+
+`SigMsg` is BIP 341's (`bitcoin.sig_msg`, checked against the BIP 341 test vectors). With
+`SIGHASH_ALL`, the default of `spend`, it commits to the transaction (every input and output), the
+input index and every spent output. The other types commit to less, as in BIP 341:
+`SIGHASH_NONE` to no output, `SIGHASH_SINGLE` to the output at this input's index only, and
+`SIGHASH_ANYONECANPAY` to this input's outpoint, amount, `scriptPubKey` and sequence in place of
+every input and spent output. `leaf_hash` is the key leaf's, with leaf version `0xC2`.
+`0xffffffff` is `codesep_pos`: the templates have no `OP_CODESEPARATOR`.
+`bitcoin.TxContext(tx, index, spent)` carries what it needs. SHRINCS signs `key_sighash` with
+`ctx = CTX` (empty), so a SHRINCS signature is `shrincs_sign(key_sighash, CTX, ...)` followed by
+`hash_type`.
+
+The proof leaf commits to `TAG || "p2mr-fallback/" || leaf_hash || tapscript_sighash(SIGHASH_DEFAULT,
+leaf_hash)`, the BIP 342 message with `key_version = 0`.
 
 ### Witness stacks
 
-Script path, in order: script inputs, leaf script, control block. Control block: `[0xC1]` then 32
-bytes per path element, from the leaf up to the root.
+Script path, in order: script inputs, leaf script, control block. Control block: `leaf_version | 1`
+(`0xC3` for a key leaf, `0xC1` for the proof leaf: P2MR has no internal key, so the parity bit is
+always set) then 32 bytes per path element, from the leaf up to the root.
 
 | Path | Item | Bytes | With length prefix |
 |---|---|---:|---:|
-| Fast, K = 8, w = 16 | signature (first use of an anchor) | 548 | 551 |
-| | option script | 68 | 69 |
+| Fast, K = 8, w = 16 | signature (first use of an anchor) and `hash_type` | 549 | 552 |
+| | option script | 69 | 70 |
 | | control block `1 + 4 * 32` | 129 | 130 |
 | | stack count | | 1 |
-| | **witness** | | **751** |
-| Fast, after one fee bump, w = 16 | signature | 564 | 567 |
-| | **witness** | | **767** |
+| | **witness** | | **753** |
+| Fast, after one fee bump, w = 16 | signature and `hash_type` | 565 | 568 |
+| | **witness** | | **769** |
 | Fallback | proof | 4,346 | 4,349 |
 | | fallback script | 34 | 35 |
 | | control block `1 + 32` | 33 | 34 |
 | | stack count | | 1 |
 | | **witness** | | **4,419** |
 
-At depth three the four fast witnesses take 751, 767, 783 and 783 bytes. With the
-w = 256 set the first-use signature is 292 bytes and the P2MR fast witness is 495 bytes (K = 8).
+Each fee bump on the same address adds 16 bytes (one more tree node in the signature; exceptions
+in section 6): at depth three the four fast witnesses take 753, 769, 785 and 785 bytes. With the
+w = 256 set the first-use signature is 292 bytes and the P2MR fast witness is 497 bytes (K = 8).
 
 ### Spending
 
-- Fast: `signer._take(i, anchor)` picks and records the anchor (same rule as `Signer.spend`, section
-  9). Signature `= anchor.sign(signed_msg(leaf, msg))`. Stack `[signature, script, control]`.
-- Fallback: proof `= zk.prove([(x, y)], authority, TAG || "p2mr-fallback/" || leaf || msg)`.
+- Fast: `spend(signer, i, txc, anchor=None, hash_type=SIGHASH_ALL)`. An invalid `hash_type`, or
+  `SIGHASH_SINGLE` without a matching output, raises `ValueError` before any anchor is taken. Then
+  `signer._take(i, anchor)` picks and records the anchor (same rule as `Signer.spend`, section 9).
+  Signature `= anchor.sign(key_sighash) || hash_type`. Stack `[signature, script, control]`.
+- Fallback: proof `= zk.prove([(x, y)], authority, context)` with the proof-leaf context above.
   Stack `[proof, script, control]`. Needs `./build.sh`.
 
-### Verifier: `verify(script_pubkey, msg, stack)`
+### Verifier: `verify(script_pubkey, txc, stack, sigops_cost=SIGOPS_COST)`
 
 No view key. Steps:
 
-1. `script_pubkey` is 34 bytes, `0x52 0x20 <program>`.
+1. `script_pubkey` is 34 bytes, `0x52 0x20 <program>`, and it is the output that input
+   `txc.index` spends.
 2. The stack has exactly 3 items.
-3. Control block: byte 0 is `0xC1`, the rest is a multiple of 32 bytes, at most 128 elements.
-4. `leaf = leaf_hash(script)`. Fold the path with `branch`. Compare with the program in constant
+3. Control block: the parity bit of byte 0 is set, the rest is a multiple of 32 bytes, at most 128
+   elements. `v = control[0] & 0xFE`.
+4. `leaf = leaf_hash(script, v)`. Fold the path with `branch`. Compare with the program in constant
    time.
 5. Match the script against the two templates only.
-   - 68 bytes, starts `0x10`, `script[17] = 0x75`, `script[18] = 0x30`, ends `0xBB`, with
-     `sl_root = script[35:51]`, `sf_root = script[51:67]`, `signed = signed_msg(leaf, msg)`: a W256
-     lab signature (first byte `0x02`) must pass `anchor_verify(sig, pk_seed, sf_root, signed)`, any
-     other signature the draft's `shrincs_verify(signed, sig, CTX, pk_seed || sl_root || sf_root)`.
-   - 34 bytes, starts `0x20`, ends `0xBC`: `zk.verify([(x, y)], proof, context)` with
-     `context = TAG || "p2mr-fallback/" || leaf || msg`.
-   - Any other script: reject.
+   - Key leaf, `v = 0xC2`: 69 bytes, starts `0x10`, `script[17] = 0x75`, `script[18] = 0x31`,
+     `script[19]` a known flag, ends `0xAC`. The signature is 1 to 6,000 bytes (the CHECKSIGMUX stack
+     element limit; an empty one fails). Its last byte is `hash_type`, which must be a BIP 341 value
+     other than `SIGHASH_DEFAULT`. With `pk_seed = script[20:36]`, `sl_root = script[36:52]`,
+     `sf_root = script[52:68]`:
+     - `FLAG_SHRINCS`: the draft's `shrincs_verify(key_sighash, sig_data, CTX, pk_seed || sl_root ||
+       sf_root)`.
+     - `FLAG_W256`: the lab root recomputation must equal `sf_root`.
+     - Then the sigops budget: CHECKSIGMUX charges the scheme's cost after verification against a
+       budget of `50 + witness size`. The SHRINCS draft does not set a cost yet; `SIGOPS_COST = 50` is
+       a placeholder.
+   - Proof leaf, `v = 0xC0`: 34 bytes, starts `0x20`, ends `0xBC`: `zk.verify([(x, y)], proof,
+     context)`.
+   - Any other script or leaf version: reject.
 
 2026-12-13: key leaves changed from 50 to 68 bytes. The blind moved out of the root slot into
 `<blind> OP_DROP`, and the unused slot is `zeros(16)`. Addresses from before this change are not
+compatible.
+
+2026-12-13, later: key leaves are CHECKSIGMUX leaves (69 bytes, leaf version `0xC2`, flag byte,
+`OP_CHECKSIG`), the signature carries `hash_type`, and the message is the BIP 342 sighash instead of
+a tagged hash of the leaf and a caller's digest. Addresses from before this change are not
 compatible.
 
 ## Hash-only mode on P2MR
@@ -473,11 +523,11 @@ compatible.
 Source: `hdshrincs/hashonly.py`, `hdshrincs/stateless.py` (the draft's stateless signature, through
 `hdshrincs/vendor/shrincs.py`). Tests: `tests/test_hashonly.py`. Example: `examples/06_hash_only.py`.
 
-The same P2MR tree layout as above uses a SHRINCS fallback key. This changes the root and address. Only
-`OP_CHECKSHRINCS` (`0xBB`, HYPOTHETICAL) is needed. No proof, no AES, no `OP_CHECKHDPROOF`. The
-verifier is `p2mr.verify`, which hands SHRINCS signatures of either kind to the draft's
-`shrincs_verify`. Option leaves,
-tree, hashing, `signed_msg` and the fast witness are as in "P2MR encoding (lab-v1)".
+The same P2MR tree layout as above uses a SHRINCS fallback key. This changes the root and address.
+Only CHECKSIGMUX with a SHRINCS scheme flag (HYPOTHETICAL) is needed. No proof, no AES, no
+`OP_CHECKHDPROOF`. The verifier is `p2mr.verify`, which hands SHRINCS signatures of either kind to
+the draft's `shrincs_verify`. Option leaves, tree, hashing, the signed message and the fast witness
+are as in "P2MR encoding (lab-v1)".
 
 ### View key
 
@@ -513,52 +563,54 @@ from the `M` stateless roots.
 
 ### Fallback leaf
 
-68 bytes, the same template as the option leaf:
-`<blind_i> OP_DROP <pk_seed_m || stateless_root_m || zeros(16)> OP_CHECKSHRINCS`.
+69 bytes, leaf version `0xC2`, the same template as the option leaf:
+`<blind_i> OP_DROP <FLAG_SHRINCS || pk_seed_m || stateless_root_m || zeros(16)> OP_CHECKSIG`.
 
 | Offset | Bytes | Field |
 |---:|---:|---|
 | 0 | 1 | `0x10` (push 16) |
 | 1 | 16 | `blind_i` |
 | 17 | 1 | `0x75` `OP_DROP` |
-| 18 | 1 | `0x30` (push 48) |
-| 19 | 16 | `pk_seed_m` |
-| 35 | 16 | `root_m` (stateless-root slot) |
-| 51 | 16 | `zeros(16)` (stateful-root slot, disabled) |
-| 67 | 1 | `0xBB` `OP_CHECKSHRINCS` |
+| 18 | 1 | `0x31` (push 49) |
+| 19 | 1 | `FLAG_SHRINCS` (`0x01`, HYPOTHETICAL), whatever the anchor set |
+| 20 | 16 | `pk_seed_m` |
+| 36 | 16 | `root_m` (stateless-root slot) |
+| 52 | 16 | `zeros(16)` (stateful-root slot, disabled) |
+| 68 | 1 | `0xAC` `OP_CHECKSIG` |
 
-The 48-byte push has the layout of a SHRINCS key `pk_seed || sl_root || sf_root`. The stateful part
-is disabled with the constant `zeros(16)`, as the SHRINCS draft suggests. The blind is pushed and
-dropped. An option leaf is the mirror image: its stateless-root slot (offset 35) is `zeros(16)` and
-its anchor root is in the stateful slot (offset 51). That zero stateless slot is the HD-SHRINCS
-extension described in "P2MR encoding": the draft describes only the zero stateful slot used here.
+The 48 bytes after the flag have the layout of a SHRINCS key `pk_seed || sl_root || sf_root`. The
+stateful part is disabled with the constant `zeros(16)`, as the SHRINCS draft suggests. The blind is
+pushed and dropped. An option leaf is the mirror image: its stateless-root slot (offset 36) is
+`zeros(16)` and its anchor root is in the stateful slot (offset 52). That zero stateless slot is the
+HD-SHRINCS extension described in "P2MR encoding": the draft describes only the zero stateful slot
+used here.
 
 Tree: `root = branch(options_root, leaf_hash(fallback_script))`, as before. The fallback leaf is at
 depth 1.
 
-### `OP_CHECKSHRINCS` dispatch
+### Key leaf dispatch
 
-For a 68-byte script that starts `0x10`, has `0x75` at offset 17 and `0x30` at offset 18, and ends
-`0xBB`, with `pk_seed = script[19:35]`, `sl_root = script[35:51]`, `sf_root = script[51:67]`,
-`signed = signed_msg(leaf, msg)`:
+For a key leaf as in "P2MR encoding", step 5 of the verifier, with `pk_seed = script[20:36]`,
+`sl_root = script[36:52]`, `sf_root = script[52:68]`, `sig_data` the signature without its
+`hash_type` byte, and `signed = key_sighash`:
 
-| First signature byte | Kind | Check |
+| Flag | Kind | Check |
 |---|---|---|
-| `0x02` | W256 lab anchor | `pool.anchor_verify(sig, pk_seed, sf_root, signed)`: the recomputed root must equal `sf_root` |
-| anything else | SHRINCS | the draft's `shrincs_verify(signed, sig, CTX, pk_seed \|\| sl_root \|\| sf_root)`, unchanged |
+| `FLAG_W256` | W256 lab anchor | the root recomputed from `sig_data` must equal `sf_root` |
+| `FLAG_SHRINCS` | SHRINCS | the draft's `shrincs_verify(signed, sig_data, CTX, pk_seed \|\| sl_root \|\| sf_root)`, unchanged |
 
 `shrincs_verify` reads `0xFF` as a stateless signature, checked against `sl_root`, and any other
 first byte as a stateful one, checked against `sf_root`. It prepends the stateful-root slot to the
 message of a stateless signature. In the fallback leaf that slot holds `zeros(16)`, so
-the stateless signature signs `zeros(16) || signed_msg`. An option leaf accepts a stateless signature
+the stateless signature signs `zeros(16) || key_sighash`. An option leaf accepts a stateless signature
 only if its recomputed root is `zeros(16)`, and a fallback leaf accepts a stateful signature only
 if its recomputed root is `zeros(16)`. Either is a 128-bit hash search with one target per seed.
 
 ### Message covered by the stateless signature
 
-`zeros(16) || signed_msg(leaf_hash, msg)`, with `signed_msg(leaf, msg) = tagged_hash("HdShrincs/p2mr/lab-v1", leaf || msg)`
-and `leaf_hash` the leaf hash of the fallback script. 16 + 32 = 48 bytes, inside the draft's context
-prefix. The first 16 bytes are the stateful-root slot, which is the constant. The blind is not
+`zeros(16) || key_sighash`, with `key_sighash` the BIP 342 message of "P2MR encoding" for the
+fallback leaf (leaf version `0xC2`, `key_version = FLAG_SHRINCS`). 16 + 32 = 48 bytes, inside the
+draft's context prefix. The first 16 bytes are the stateful-root slot, which is the constant. The blind is not
 signed; it is bound by the leaf hash.
 
 ### Witness
@@ -567,17 +619,17 @@ Stack `[signature, script, control block]`.
 
 | Item | Bytes | With length prefix |
 |---|---:|---:|
-| stateless signature | 5,777 | 5,780 |
-| fallback script | 68 | 69 |
-| control block `0xC1` + option root | 33 | 34 |
+| stateless signature and `hash_type` | 5,778 | 5,781 |
+| fallback script | 69 | 70 |
+| control block `0xC3` + option root | 33 | 34 |
 | stack count | | 1 |
-| **witness** | | **5,884** |
+| **witness** | | **5,886** |
 
-Per input, with 41 non-witness bytes: 164 + 5,884 = 6,048 WU, 1,512.00 vB.
+Per input, with 41 non-witness bytes: 164 + 5,886 = 6,050 WU, 1,512.50 vB.
 
-The fast witness is as in the P2MR section: 751 bytes, 767 after one fee bump, 495 with `W256`.
+The fast witness is as in the P2MR section: 753 bytes, 769 after one fee bump, 497 with `W256`.
 
-Spending: `Signer.spend_stateless(i, msg)` signs with stateless key `m`. It needs no anchor state.
+Spending: `Signer.spend_stateless(i, txc, hash_type=SIGHASH_ALL)` signs with stateless key `m`. It needs no anchor state.
 `Signer.spend` is the fast path and raises `LookupError` when the signer was restored from seed or
 the address has no free anchor.
 
@@ -661,6 +713,9 @@ pk_seed_m || root_m || zeros(16))`, unchanged. It prepends the stateful-root slo
   W256 anchors keep their lab code. The anchor depth must be between 1 and 252.
 - 2026-12-13: hash-only stateless keys and signatures are the SHRINCS draft's, made with its
   reference code. Stateless roots, hash-only view keys and addresses change. Sizes do not.
+- 2026-12-13: P2MR key leaves are CHECKSIGMUX leaves and sign the BIP 342 message with a `hash_type`
+  byte ("P2MR encoding"). P2MR addresses change. Witnesses grow by 2 bytes: 753 fast, 5,886
+  hash-only fallback.
 
 ## Changes from lab-v0
 

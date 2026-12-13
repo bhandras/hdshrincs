@@ -26,11 +26,11 @@ stated example rate and round up to whole satoshis.
 | Input | Witness bytes | vbytes | Fee at 10 sat/vB | Inputs per 1M vB |
 |---|---:|---:|---:|---:|
 | P2TR key spend | 66 | 57.50 | 575 sat | 17,391 |
-| One SHRINCS key in a P2MR leaf, no HD (computed, not built) | 605 | 192.25 | 1,923 sat | 5,201 |
-| HD-SHRINCS normal spend | 751 | 228.75 | 2,288 sat | 4,371 |
-| HD-SHRINCS normal spend, w = 256 anchors | 495 | 164.75 | 1,648 sat | 6,069 |
+| One SHRINCS key in a P2MR leaf, no HD (computed, not built) | 607 | 192.75 | 1,928 sat | 5,188 |
+| HD-SHRINCS normal spend | 753 | 229.25 | 2,293 sat | 4,362 |
+| HD-SHRINCS normal spend, w = 256 anchors | 497 | 165.25 | 1,653 sat | 6,051 |
 | HD-SHRINCS proof fallback | 4,419 | 1,145.75 | 11,458 sat | 872 |
-| HD-SHRINCS hash-only fallback | 5,884 | 1,512.00 | 15,120 sat | 661 |
+| HD-SHRINCS hash-only fallback | 5,886 | 1,512.50 | 15,125 sat | 661 |
 
 A whole payment, one input and two outputs:
 
@@ -42,6 +42,8 @@ A whole payment, one input and two outputs:
 
 - HD costs 146 bytes per spend over a plain SHRINCS key on P2MR: four 32-byte hashes in the
   control block, plus 18 bytes for the blind in the key leaf.
+- Key-leaf signatures carry a `hash_type` byte, as CHECKSIGMUX requires (it has no
+  `SIGHASH_DEFAULT`), and sign the BIP 342 message of the spending transaction.
 - The w = 256 row costs 8.5 times the verification hashing. It is not a SHRINCS signature: no
   SHRINCS verifier accepts it, and it needs consensus rules of its own (see "Smaller signatures").
 
@@ -65,8 +67,8 @@ Timings are from the Python prototype on one machine. The `M` values differ from
 | | Value |
 |---|---|
 | Stateless signature | 5,777 bytes |
-| P2MR fallback witness | 5,884 bytes. Per input 6,048 WU, 1,512.00 vB |
-| P2MR fast witness | 751 bytes, 767 after one fee bump, 495 with w = 256 |
+| P2MR fallback witness | 5,886 bytes. Per input 6,050 WU, 1,512.50 vB |
+| P2MR fast witness | 753 bytes, 769 after one fee bump, 497 with w = 256 |
 | View key, N = 1,024, M = 64 | 17,445 bytes (proof mode: 16,433) |
 | View key, N = 1,024, M = 1,024 | 32,805 bytes |
 | Stateless key generation | 287,743 hash calls, about 1.6 to 1.8 s with the Python reference code |
@@ -92,8 +94,11 @@ The first fee bump adds 16 bytes (16 WU).
 ## Smaller signatures: w = 256 anchors
 
 `Signer(..., wots=pool.W256)` builds anchors with digits of 8 bits: 16 chains of up to 255 steps
-instead of 32 chains of up to 15. The default stays `W16`, the SHRINCS draft set. The verifier reads
-the set from the first byte of the signature. Byte layout: `SPEC.md`, "Anchor parameter sets".
+instead of 32 chains of up to 15. The default stays `W16`, the SHRINCS draft set. The native
+verifier reads the set from the first byte of the signature: `0x02` for W256, a leaf height of at
+least 3 for W16 (anchors stop at depth 252). On P2MR the option leaves carry a second placeholder
+CHECKSIGMUX flag (0xFE), and the verifier reads the set from that flag. Byte layout: `SPEC.md`,
+"Anchor parameter sets".
 
 **Not valid under the SHRINCS draft.** W256 is a second signature scheme, not a SHRINCS setting.
 The draft fixes `WOTS_C_CHAIN_BITS = 4` and reads the first signature byte as a leaf height, so no
@@ -110,9 +115,9 @@ The same seed gives different anchors and addresses for the two sets.
 | Stateful signature, first leaf | 548 | 292 |
 | Native fast witness, K = 8 | 679 | 423 |
 | Native fast witness, serialized with length prefixes | 683 | 427 |
-| P2MR fast witness, K = 8 | 751 | 495 |
+| P2MR fast witness, K = 8 | 753 | 497 |
 | Per input weight / vbytes, native | 847 / 211.75 | 591 / 147.75 |
-| Per input weight / vbytes, P2MR | 915 / 228.75 | 659 / 164.75 |
+| Per input weight / vbytes, P2MR | 917 / 229.25 | 661 / 165.25 |
 | Chain hash calls in one verification | 240 | 2,040 |
 | Chain hash calls to sign (after grinding) | 240 | 2,040 |
 | Chain hash calls to generate one one-time leaf | 480 | 4,080 |
@@ -131,7 +136,7 @@ Verification time, **estimate**. Assumptions:
 | | w = 16 | w = 256 |
 |---|---:|---:|
 | Chain hashing, one spend | about 0.03 ms | about 0.24 ms |
-| Inputs in 1,000,000 vbytes of P2MR spends | about 4,371 | about 6,070 |
+| Inputs in 1,000,000 vbytes of P2MR spends | about 4,362 | about 6,051 |
 | Chain hashing for that block, one core | about 0.12 s | about 1.5 s |
 
 What it costs:

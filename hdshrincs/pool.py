@@ -283,21 +283,24 @@ def _dest(salt, opt_root, fb_leaf):
 
 @dataclass(frozen=True)
 class View:
-    """The xpub. 49 + 16*N bytes."""
+    """The xpub. 49 + 16*N bytes. The anchor parameter set is not encoded:
+    like N, K and the depth, it is a wallet parameter written down with the
+    words. It sets the scheme flag of P2MR option leaves."""
     chain: bytes = field(repr=False)
     fb_root: bytes = field(repr=False)
     k: int
     anchors: tuple[bytes, ...] = field(repr=False)
+    wots: Wots = field(default=W16, repr=False)
 
     def encode(self):
         return bytes([self.k]) + self.chain + self.fb_root + b"".join(self.anchors)
 
     @classmethod
-    def decode(cls, data):
+    def decode(cls, data, wots=W16):
         if len(data) < 65 or (len(data) - 49) % 16:
             raise ValueError("bad view")
         return cls(data[1:33], data[33:49], data[0],
-                   tuple(data[i:i+16] for i in range(49, len(data), 16)))
+                   tuple(data[i:i+16] for i in range(49, len(data), 16)), wots)
 
     def pkseed(self, a):
         return prf(self.chain, b"pkseed", u32(a))[:16]
@@ -417,7 +420,7 @@ class Signer:
         else:
             self._anchors = [LabAnchor(prf(self._m, b"anchor", u32(a)), seeds[a], depth,
                                        wots) for a in range(n)]
-        self.view = View(chain, fb_root, k, tuple(a.root for a in self._anchors))
+        self.view = View(chain, fb_root, k, tuple(a.root for a in self._anchors), wots)
         self._used = {}       # anchor index -> address index
         self._assigned = {}   # address index -> anchor index
 
