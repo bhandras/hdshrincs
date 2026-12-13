@@ -10,6 +10,7 @@ from hdshrincs import p2mr
 from hdshrincs import pool
 
 SEED = bytes(range(32))
+MSG = b"m" * 32
 NEEDS_ZK = unittest.skipIf(pool.zk is None, "run ./build.sh first")
 
 
@@ -114,6 +115,17 @@ class Fast(unittest.TestCase):
         s = pool.Signer(SEED, account=6, restored=True)
         with self.assertRaises(LookupError):
             p2mr.spend(s, 1, b"tx")
+
+
+class Wots256(unittest.TestCase):
+    def test_fast_spend_is_477_bytes(self):
+        cold = pool.Signer(SEED, n=16, k=8, depth=1, wots=pool.W256)
+        spk = p2mr.script_pubkey(cold.view, 0)
+        st = p2mr.spend(cold, 0, MSG)
+        self.assertEqual([len(x) for x in st], [292, 50, 129])
+        self.assertEqual(p2mr.witness_size(st), 477)
+        self.assertTrue(p2mr.verify(spk, MSG, st))
+        self.assertFalse(p2mr.verify(spk, b"x" * 32, st))
 
 
 class Hashing(unittest.TestCase):

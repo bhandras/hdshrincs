@@ -74,10 +74,31 @@ def main():
           f"same leaf: {stack2[1] == stack[1]}, verifies: {p2mr.verify(spk, sh2, stack2)}")
     assert delta == 16
 
+    # Second anchor parameter set: w = 256, 16 chains. Not in the SHRINCS
+    # draft. A small pool keeps key generation fast.
+    signer256 = pool.Signer(hashlib.sha256(b"example-05").digest(), n=16, k=8,
+                            depth=1, wots=pool.W256)
+    view256 = signer256.view
+    spk256 = p2mr.script_pubkey(view256, 0)
+    spent256 = btc.TxOut(FUNDED, spk256)
+    tx256 = build(coin, p2mr.script_pubkey(view256, 1))
+    sh256 = btc.sighash(tx256, 0, [spent256])
+    stack256 = p2mr.spend(signer256, 0, sh256)
+    print("\nfast spend with the w = 256 anchor set (kind byte "
+          f"{stack256[0][:1].hex()}), K = 8")
+    show_stack(stack256, ["signature", "script", "control block"])
+    ok = p2mr.verify(spk256, sh256, stack256)
+    print(f"    verifies: {ok}")
+    assert ok
+    native256 = signer256.spend(5, b"probe")
+    assert pool.verify(view256.address(5), b"probe", native256)
+
     rows = [("P2TR key spend", [bytes(btc.SCHNORR_SIG)]),
             ("plain SHRINCS", [bytes(btc.SHRINCS_SIG), bytes(btc.SHRINCS_PK)]),
             ("native HD-SHRINCS fast", [bytes(len(signer.spend(5, b"probe")))]),
-            ("P2MR HD-SHRINCS fast", stack)]
+            ("native HD-SHRINCS fast, w=256", [bytes(len(native256))]),
+            ("P2MR HD-SHRINCS fast", stack),
+            ("P2MR HD-SHRINCS fast, w=256", stack256)]
 
     if pool.zk is None:
         print("\nfallback spend skipped: run ./build.sh first")
@@ -98,10 +119,10 @@ def main():
         rows += [("native fallback", [bytes(len(native))]), ("P2MR fallback", fstack)]
 
     print("\nper input, outpoint and sequence included")
-    print(f"  {'input type':<26}{'witness B':>10}{'weight':>8}{'vbytes':>9}")
+    print(f"  {'input type':<32}{'witness B':>10}{'weight':>8}{'vbytes':>9}")
     for name, items in rows:
         wu = btc.input_weight(items)
-        print(f"  {name:<26}{p2mr.witness_size(items):>10}{wu:>8}{wu / 4:>9.2f}")
+        print(f"  {name:<32}{p2mr.witness_size(items):>10}{wu:>8}{wu / 4:>9.2f}")
 
 
 if __name__ == "__main__":

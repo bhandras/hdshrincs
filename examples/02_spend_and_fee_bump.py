@@ -80,9 +80,19 @@ def main():
     print("    verifies with pool.verify: True")
 
     fb_len, fb_src = fallback_size(signer)
+    # Second anchor parameter set (w = 256, not in the SHRINCS draft): a real
+    # spend from a small pool, verified.
+    s256 = pool.Signer(hashlib.sha256(b"example-02").digest(), n=16, k=8, depth=1,
+                       wots=pool.W256)
+    dest256 = s256.view.address(0)
+    tx256 = build(coin, s256.view.address(1), FUNDED - PAYMENT)
+    sh256 = btc.sighash(tx256, 0, [btc.TxOut(FUNDED, btc.script_pubkey(dest256))])
+    w256 = s256.spend(0, sh256)
+    assert pool.verify(dest256, sh256, w256)
     rows = [("P2TR key spend", btc.p2tr_key_input_weight()),
             ("plain SHRINCS (548 sig + 48 pk)", btc.shrincs_plain_input_weight()),
             ("this scheme, fast", btc.scheme_input_weight(w1)),
+            ("HD-SHRINCS fast, w=256", btc.scheme_input_weight(w256)),
             ("this scheme, fallback", btc.scheme_input_weight(bytes(fb_len)))]
     print(f"\nper-input cost at {FEE_RATE} sat/vB (fallback witness: {fb_len} bytes, {fb_src})")
     print(f"  {'input type':<34}{'weight':>8}{'vbytes':>10}{'fee sat':>10}")

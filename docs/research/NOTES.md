@@ -237,14 +237,15 @@ Considered and not done:
 
 Five size questions went to a second model (`docs/research/codex/size-prompt.md`, answer in
 `size-answer.md`). Its citations are not checked. The numbers marked "recomputed" were recomputed
-here by counting digit vectors and binomials. Nothing in this entry is implemented.
+here by counting digit vectors and binomials. Only the w = 256 row is implemented (see the entry
+"w = 256 anchors, built" below).
 
 **Fast spend (663 bytes native).**
 
 | Change | Spend | Verification chain calls | Signer grinding trials | Status |
 |---|---:|---:|---:|---|
 | Today: w = 16, 32 chains, S = 240 | 663 | 240 | 66 | built |
-| w = 256, 16 chains, S = 2,040 | 407 | 2,040 | 748 | recomputed |
+| w = 256, 16 chains, S = 2,040 | 407 | 2,040 | 748 | built, see below |
 | w = 1,024, 13 chains, S = 6,265 | 359 | 7,034 | 2,606 | recomputed |
 | Drop the salt, 16-byte tag in the address | 16 less | same | same | native format only |
 
@@ -289,3 +290,50 @@ so each anchor is a complete SHRINCS key, and hide the leaf with a separate nonc
 state then uses the SHRINCS stateless signature (5,777 bytes) through the same opcode. A fallback
 spend links to whichever address used that anchor on the fast path, not to the whole account. The
 view key doubles. Not built, not analysed.
+
+## 2026-12-13: w = 256 anchors, built
+
+`Signer(..., wots=pool.W256)` selects a second anchor parameter set: 8-bit digits (the 16 digest bytes
+in order), 16 chains of 255 steps, target sum 2040, signature kind byte `0x02`. Default is still
+`W16`. Hash labels get the suffix `256`. The account derivation appends the kind byte, so the same
+seed gives different anchors. The verifier reads the set from the first signature byte and rejects
+unknown kinds. Layout: `docs/SPEC.md`, "Anchor parameter sets". Not in the SHRINCS draft. An opcode
+would have to accept this parameter set.
+
+Measured (tests or a measurement run):
+
+| | w = 16 | w = 256 |
+|---|---:|---:|
+| Stateful signature, first leaf | 548 | 292 |
+| Native fast witness, K = 8 | 663 | 407 |
+| Native fast witness, serialized with length prefixes | 667 | 411 |
+| P2MR fast witness, K = 8 (signature, 50-byte script, 129-byte control) | 733 | 477 |
+| Per input weight / vbytes, native | 831 / 207.75 | 575 / 143.75 |
+| Per input weight / vbytes, P2MR | 897 / 224.25 | 641 / 160.25 |
+| Chain hash calls in one verification | 240 | 2,040 |
+| Chain hash calls to sign (after grinding) | 240 | 2,040 |
+| Chain hash calls to generate one one-time leaf | 480 | 4,080 |
+| Signer grinding, expected trials (exact count) | 65.7 | 748.0 |
+| Signer grinding, measured mean over 300 signatures | not measured | 735 |
+| Python prototype verify time, one spend | 0.3 ms | 2.0 ms |
+
+Weight is 164 + serialized witness bytes (41 non-witness bytes x 4).
+
+Verification time, **estimate**. Assumptions:
+
+- One SHA-256 compression per chain step. The prototype uses two because its labels are long.
+- About 118 ns per hash: Apple M2 Pro, `openssl speed sha256`, 55-byte inputs.
+- Chain hashing only. Not measured against Schnorr.
+
+| | w = 16 | w = 256 |
+|---|---:|---:|
+| Chain hashing, one spend | about 0.03 ms | about 0.24 ms |
+| Inputs in 1,000,000 vbytes of P2MR spends | about 4,459 | about 6,240 |
+| Chain hashing for that block, one core | about 0.13 s | about 1.5 s |
+
+- Saving: 256 bytes per normal spend. Cost: 8.5 times the verification hashing, about 11 times the
+  signer grinding.
+- Both parameter sets pass the same fast-path tests. The unforgeability theorem's signature
+  assumption is stated for the scheme in general. No parameter-specific security analysis of w = 256
+  was done.
+- Not built: w = 1,024.

@@ -11,10 +11,10 @@ All integers are big-endian. `||` is concatenation. `[x]` is one byte. `u32(i)` 
 | Name | Value |
 |---|---|
 | `TAG` | `b"shrincs-hd-pool/lab-v1/"` |
-| `CHAINS` | 32 |
-| `W` | 16 |
-| `TARGET` | 240 (target digit sum) |
-| `FAST` | `0x00` |
+| `CHAINS` | 32 (w = 16 set; the w = 256 set has 16, see "Anchor parameter sets") |
+| `W` | 16 (w = 16 set; 256 for the other set) |
+| `TARGET` | 240 (target digit sum, w = 16 set; 2040 for w = 256) |
+| `FAST` | `0x00` (also the kind byte of the w = 16 set) |
 | `FALLBACK` | `0x01` |
 | `INNER` | `b"hd-lab/root/v1!\0"` (16 bytes). Must equal `inner_key` in `hdshrincs/zk/proof.c`. |
 
@@ -25,7 +25,7 @@ Definitions, as coded:
 | `prf(key, label, parts...)` | `HMAC-SHA256(key, TAG \|\| label \|\| "/" \|\| parts)` | 32 B |
 | `h16(label, parts...)` | `SHA-256(TAG \|\| label \|\| "/" \|\| parts)[:16]` | 16 B |
 | `dest(salt, opt_root, fb_leaf)` | `SHA-256(TAG \|\| "dest/" \|\| salt \|\| opt_root \|\| fb_leaf)` | 32 B |
-| `H_msg(pkseed, q, r, ctr, msg)` | `SHA-256(TAG \|\| "Hmsg/" \|\| pkseed \|\| [q] \|\| r \|\| ctr(2) \|\| msg)[:16]`, digits: the 16 high nibbles of the bytes in order, then the 16 low nibbles in order | 32 digits |
+| `H_msg(pkseed, q, r, ctr, msg)` | `SHA-256(TAG \|\| "Hmsg/" \|\| pkseed \|\| [q] \|\| r \|\| ctr(2) \|\| msg)[:16]`, digits for w = 16: the 16 high nibbles of the bytes in order, then the 16 low nibbles in order. 32 digits. The w = 256 set uses another label and digit rule, see "Anchor parameter sets". | 32 digits (w = 16) |
 | `F(k, v)` | `AES128_k(v) XOR v`, both 16 B, via `zk.f` | 16 B |
 
 `F` without the proof library (stand-in): `h16("Fzk", k, v)`. Addresses differ between the two.
@@ -35,7 +35,7 @@ Anchor hashes, all `h16` with these labels:
 
 | Use | Call |
 |---|---|
-| Chain step | `h16("F", pkseed, [q, c, s], x)` |
+| Chain step | `h16("F", pkseed, [q, c, s], x)` (w = 16 labels. The w = 256 set uses `F256`, `T256`, `Hmsg256`.) |
 | WOTS public key | `h16("T", pkseed, [q], chain_tops)` |
 | Anchor tree node | `h16("H", pkseed, [j], left, right)` |
 | Option leaf | `h16("opt", salt, [j], pkseed, anchor_root, blind)` |
@@ -61,7 +61,7 @@ From a 32-byte seed, `n` anchors, `k` choices, depth `d`, account number:
 
 | Value | Derivation |
 |---|---|
-| master `m` | `prf(seed, "account", u32(account), u32(n), [k, d])` |
+| master `m` | `prf(seed, "account", u32(account), u32(n), [k, d])` for the w = 16 set. For another set the kind byte is appended: `... [k, d] \|\| [kind]` (see "Anchor parameter sets"). |
 | chain code `C` | `prf(m, "chain")` |
 | authority `a` | `prf(m, "authority")[:16]` |
 | fallback root `R` | `F(INNER, a)` |
@@ -78,26 +78,28 @@ node `j = q`.
 
 - WOTS secret for chain `c` of leaf `q`: `prf(sk, "wots", [q, c])[:16]`.
 - Chain value after `steps` steps from `start`: apply the chain step for `s = start .. start+steps-1`.
-- WOTS public key: tops of all 32 chains after `W - 1 = 15` steps, hashed with `"T"`.
+- WOTS public key: tops of all chains after `W - 1` steps (15 for w = 16), hashed with `"T"`.
 - Randomizer: `r = prf(sk, "r", [q], msg)[:16]`.
-- Signing grinds `ctr` from 0 to 65535 until the digits of `H_msg` sum to 240. Failure raises an error.
+- Signing grinds `ctr` from 0 to 65535 until the digits of `H_msg` sum to the target (240 for w = 16). Failure raises an error.
 - Tree: `rest[d]` is the last leaf. For `j = d-1 .. 0`: `rest[j] = H(pkseed, j, leaf_j, rest[j+1])`.
   The anchor root is `rest[0]`.
 
-Stateful signature layout, `q`-th signature (548 + 16q bytes for `q < d`):
+Stateful signature layout for w = 16, `q`-th signature (548 + 16q bytes for `q < d`). The w = 256
+layout is in "Anchor parameter sets".
 
 | Offset | Length | Field |
 |---:|---:|---|
-| 0 | 1 | `FAST` indicator |
+| 0 | 1 | kind byte (`FAST`, `0x00`, for w = 16) |
 | 1 | 16 | randomizer `r` |
 | 17 | 1 | leaf index `q` |
 | 18 | 2 | counter `ctr` |
 | 20 | 512 | 32 chain values, 16 B each |
 | 532 | 16(q+1) | auth nodes: `rest[q+1]` (omitted if `q = d`), then `leaf_{q-1} .. leaf_0` |
 
-Root recomputation (`anchor_root_from_sig`): reject if too short, indicator is not `FAST`, the tail is
-not a multiple of 16, or the auth count is not `q` or `q+1`. Complete the chains from digit `d_c` to
-15, hash to the WOTS public key (reject if the digit sum is not 240). If there are `q+1` auth nodes,
+Root recomputation (`anchor_root_from_sig`): the kind byte selects the parameter set. Reject if it is
+unknown, the signature is too short, the tail is not a multiple of 16, or the auth count is not `q`
+or `q+1`. Complete the chains from digit `d_c` to `W - 1`, hash to the WOTS public key (reject if the
+digit sum is not the target). If there are `q+1` auth nodes,
 combine the leaf with `auth[0]` as `H(pkseed, q, node, auth[0])`. Then for `j = q-1 .. 0` take
 `H(pkseed, j, leaf_j, node)` with `leaf_j` from the remaining auth nodes.
 
@@ -120,9 +122,10 @@ Input: view key, index `i`. No signer needed.
 
 ## 6. Fast witness
 
-`levels = log2(K)`. Total length: `3 + 48 + (548 + 16q) + 16(levels + 1)`.
+`levels = log2(K)`. Total length: `3 + 48 + (548 + 16q) + 16(levels + 1)` for w = 16. For w = 256
+replace 548 with 292 (see "Anchor parameter sets").
 
-Layout for `K = 8`, first signature (`q = 0`):
+Layout for w = 16, `K = 8`, first signature (`q = 0`):
 
 | Offset | Length | Field |
 |---:|---:|---|
@@ -243,11 +246,82 @@ fallback inputs of one wallet.
   receives it, so it cannot be an input.
 - Tweak encodings are simplified: the chain step, WOTS public key and tree node use the `h16` calls
   in section 1, not the draft's address encoding.
-- The byte layout of the stateful signature follows SHRINCS (`n = 16`, `w = 16`, 32 chains, target
-  sum 240, unbalanced tree), so sizes are comparable. The code is not the reference implementation.
+- The byte layout of the stateful signature of the default set follows SHRINCS (`n = 16`, `w = 16`,
+  32 chains, target sum 240, unbalanced tree), so sizes are comparable. The w = 256 set is not in
+  the draft. The code is not the reference implementation.
 - There is no SHRINCS stateless part in the anchor. The stateless path is replaced by the proof-based
   fallback.
 - Anchors are independent small trees, one per pool entry, not one SHRINCS key.
+
+## Anchor parameter sets
+
+The anchor one-time signature (WOTS+C) has two parameter sets. `Signer(..., wots=pool.W256)` selects
+the second. The default is `W16`. Source: `Wots`, `W16`, `W256`, `WOTS` in `hdshrincs/pool.py`.
+
+W256 is not in the SHRINCS draft. A signature opcode would have to accept this parameter set.
+
+| | `W16` (default) | `W256` |
+|---|---:|---:|
+| Kind byte | `0x00` | `0x02` |
+| Digit bits | 4 | 8 |
+| Chains | 32 | 16 |
+| Chain length (steps) | 15 | 255 |
+| Target digit sum | 240 | 2040 |
+| Stateful signature, `q = 0` | 548 bytes | 292 bytes |
+| Each later leaf | +16 | +16 |
+| Label suffix | none | `256` (`F256`, `T256`, `Hmsg256`) |
+
+The label suffix keeps the hash values of the two sets apart.
+
+### Digit rule
+
+`digest = H_msg(...)`, the 16 bytes of the SHA-256 output.
+
+| Set | Digits |
+|---|---|
+| `W16` | 32 digits: the 16 high nibbles in byte order, then the 16 low nibbles in byte order |
+| `W256` | 16 digits: the 16 bytes in order, each byte is one digit |
+
+Signing grinds `ctr` until the digits sum to the target. Expected trials: 65.7 for `W16`, 748.0 for
+`W256`.
+
+### W256 signature layout
+
+`q`-th signature, `292 + 16q` bytes for `q < d` (first leaf, `q = 0`: 292 bytes):
+
+| Offset | Length | Field |
+|---:|---:|---|
+| 0 | 1 | kind byte `0x02` |
+| 1 | 16 | randomizer `r` |
+| 17 | 1 | leaf index `q` |
+| 18 | 2 | counter `ctr` |
+| 20 | 256 | 16 chain values, 16 B each |
+| 276 | 16(q+1) | auth nodes, as in section 4 |
+
+For `q = 0`, `q < d`: the one auth node at offset 276 is `rest[1]`. Total 292.
+
+The fast witness (section 6) grows or shrinks by the same amount: 407 bytes for `K = 8`, first leaf
+(411 serialized with length prefixes).
+
+### How the verifier picks the set
+
+`anchor_root_from_sig` reads the first byte of the signature and looks it up in `WOTS`.
+
+- `0x00`: `W16`. `0x02`: `W256`.
+- Any other value: reject.
+- Then the length rule is `1 + 16 + 1 + 2 + 16 * chains + 16m`, with `m` auth nodes, `m` in `{q, q+1}`.
+
+Nothing else in the witness formats changes. The native fast witness and the P2MR stack have the same
+fields.
+
+### Account derivation
+
+For a non-default set the kind byte is appended to the master derivation:
+
+`m = prf(seed, "account", u32(account), u32(n), [k, d] || [kind])`
+
+For `W16` nothing is appended. The same seed with `W256` therefore gives a different `m`, different
+anchors and different addresses.
 
 ## P2MR encoding (lab-v1)
 
@@ -306,12 +380,12 @@ bytes per path element, from the leaf up to the root.
 
 | Path | Item | Bytes | With length prefix |
 |---|---|---:|---:|
-| Fast, K = 8 | signature (first use of an anchor) | 548 | 551 |
+| Fast, K = 8, w = 16 | signature (first use of an anchor) | 548 | 551 |
 | | option script | 50 | 51 |
 | | control block `1 + 4 * 32` | 129 | 130 |
 | | stack count | | 1 |
 | | **witness** | | **733** |
-| Fast, after one fee bump | signature | 564 | 567 |
+| Fast, after one fee bump, w = 16 | signature | 564 | 567 |
 | | **witness** | | **749** |
 | Fallback | proof | 4,346 | 4,349 |
 | | fallback script | 34 | 35 |
@@ -319,7 +393,8 @@ bytes per path element, from the leaf up to the root.
 | | stack count | | 1 |
 | | **witness** | | **4,419** |
 
-Each fee bump on the same address adds 16 bytes (one more tree node in the signature).
+Each fee bump on the same address adds 16 bytes (one more tree node in the signature). With the
+w = 256 set the first-use signature is 292 bytes and the P2MR fast witness is 477 bytes (K = 8).
 
 ### Spending
 
@@ -346,6 +421,8 @@ No view key. Steps:
 
 ## Changes from lab-v0
 
+- New: second anchor parameter set `W256` (kind byte `0x02`, 16 chains, 292-byte first signature),
+  selected by `Signer(..., wots=pool.W256)`. The default is unchanged. See "Anchor parameter sets".
 - `TAG` is `b"shrincs-hd-pool/lab-v1/"`. The engine domain `D_ENGINE` is
   `b"shrincs-hd-pool/lab-v1/vole-f5cd17b-em128s-v3/"`.
 - The fallback statement is `(salt, y)` with `y = F(salt, R)`. The separate `x` is gone.

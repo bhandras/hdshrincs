@@ -75,9 +75,13 @@ Per input, serialized witness. The first and last two rows are measured (`exampl
 | P2TR key spend | 66 | 57.50 |
 | One SHRINCS key in a P2MR leaf, no HD (computed, not built) | 605 | 192.25 |
 | HD-SHRINCS normal spend on P2MR | 733 | 224.25 |
+| HD-SHRINCS normal spend on P2MR, w = 256 anchors | 477 | 160.25 |
 | HD-SHRINCS proof fallback on P2MR | 4,419 | 1,145.75 |
 
 HD costs 128 bytes per spend on P2MR: four 32-byte hashes in the control block.
+
+The w = 256 row costs 8.5 times the verification hashing, and the opcode must accept a signature
+parameter set that is not in the SHRINCS draft.
 
 **What is the catch?**
 
@@ -115,6 +119,8 @@ Witness bytes, excluding transaction framing. From the evaluation table in `pape
 - A fee bump on the same address costs 16 more bytes.
 - Fallback is 49 bytes of opening plus a 4,346-byte proof. It was 4,635 bytes (65 + 4,570) in format lab-v0.
 - Fallback prove and verify take 50 to 80 ms each through Python (paper, section Evaluation).
+- With the w = 256 anchor set a normal spend is 407 bytes (477 on P2MR) for 8.5 times the
+  verification hashing. Not in the SHRINCS draft. See "Smaller signatures: w = 256 anchors".
 
 ## How it works
 
@@ -256,6 +262,8 @@ Bitcoin helpers live in `hdshrincs/bitcoin.py`, tested by `tests/test_bitcoin.py
 
 Scope of the theorems: one wallet, classical adversary, random-oracle model.
 
+**Tested.** Both anchor parameter sets (w = 16 and w = 256) pass the same fast-path tests.
+
 **Machine-checked in Lean.** Deterministic core only. See `lean/README.md`.
 
 - The case split of the unforgeability theorem, under a second-preimage hypothesis on the hashes.
@@ -287,6 +295,8 @@ of view-key bits per unlinkable spend.
 - The proof verifier is still not tested against a cheating prover. Tests only show the honest prover
   refusing a wrong witness.
 - The anchor signature is a simplified SHRINCS stateful path, not the reference implementation.
+- The unforgeability theorem's signature assumption is stated for the scheme in general. No
+  parameter-specific security analysis of w = 256 was done here.
 - Signer state is in memory only. A real signer needs durable state before signing.
 
 **Review.** A second model refereed the first draft (`docs/research/codex/referee-answer.md`). It found
@@ -308,6 +318,47 @@ Per input at 10 sat/vB, from `examples/02_spend_and_fee_bump.py`. The output typ
 | HD-SHRINCS fallback | 4,563 | 1,140.75 | 11,408 |
 
 A fee bump adds 16 bytes (16 WU).
+
+## Smaller signatures: w = 256 anchors
+
+`Signer(..., wots=pool.W256)` builds anchors with digits of 8 bits: 16 chains of up to 255 steps
+instead of 32 chains of up to 15. The default stays `W16`, the SHRINCS draft set. The verifier reads
+the set from the first byte of the signature. Byte layout: `docs/SPEC.md`, "Anchor parameter sets".
+
+The same seed gives different anchors and addresses for the two sets.
+
+| | w = 16 | w = 256 |
+|---|---:|---:|
+| Stateful signature, first leaf | 548 | 292 |
+| Native fast witness, K = 8 | 663 | 407 |
+| Native fast witness, serialized with length prefixes | 667 | 411 |
+| P2MR fast witness, K = 8 | 733 | 477 |
+| Per input weight / vbytes, native | 831 / 207.75 | 575 / 143.75 |
+| Per input weight / vbytes, P2MR | 897 / 224.25 | 641 / 160.25 |
+| Chain hash calls in one verification | 240 | 2,040 |
+| Chain hash calls to sign (after grinding) | 240 | 2,040 |
+| Chain hash calls to generate one one-time leaf | 480 | 4,080 |
+| Signer grinding, expected trials | 65.7 | 748.0 |
+| Signer grinding, measured mean over 300 signatures | not measured | 735 |
+| Python prototype verify time, one spend | 0.3 ms | 2.0 ms |
+
+Verification time, **estimate**. Assumptions:
+
+- One SHA-256 compression per chain step. The prototype uses two, because its hash labels are long.
+- About 118 ns per hash, measured on an Apple M2 Pro with `openssl speed sha256` at 55-byte inputs.
+- Chain hashing only. Not measured against Schnorr, so there is no Schnorr comparison here.
+
+| | w = 16 | w = 256 |
+|---|---:|---:|
+| Chain hashing, one spend | about 0.03 ms | about 0.24 ms |
+| Inputs in 1,000,000 vbytes of P2MR spends | about 4,459 | about 6,240 |
+| Chain hashing for that block, one core | about 0.13 s | about 1.5 s |
+
+What it costs:
+
+- 8.5 times the verification hashing, and about 11 times the signer grinding.
+- It is not in the SHRINCS draft. An opcode would have to accept this parameter set.
+- No parameter-specific security analysis was done here (see Status).
 
 ## Relation to P2MR and the SPHINCS-backup HD proposal
 

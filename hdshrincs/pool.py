@@ -3,7 +3,9 @@
 Synthetic fixtures. Not the SHRINCS reference code, not a Bitcoin verifier,
 no durable signer state. The stateful signature follows the SHRINCS byte
 layout (n=16, w=16, 32 chains, target sum 240, unbalanced tree) so sizes are
-comparable, but the tweak encodings are simplified.
+comparable, but the tweak encodings are simplified. A second parameter set
+(w=256, 16 chains, target sum 2040) halves the chain bytes for about 8.5
+times the verification hashing. It is not in the SHRINCS draft.
 
 Idea
 ----
@@ -29,8 +31,43 @@ except OSError:             # proof library not built
     zk = None
 
 TAG = b"shrincs-hd-pool/lab-v1/"
-CHAINS, W, TARGET = 32, 16, 240
 FAST, FALLBACK = b"\x00", b"\x01"
+
+
+@dataclass(frozen=True)
+class Wots:
+    """WOTS+C parameter set: a 128-bit digest cut into digits of `bits` bits,
+    one chain per digit, no checksum chains. `kind` is the first byte of a
+    signature and tells the verifier which set to use."""
+    kind: bytes
+    bits: int
+
+    @property
+    def w(self):
+        return 1 << self.bits
+
+    @property
+    def chains(self):
+        return 128 // self.bits
+
+    @property
+    def target(self):               # the mean digit sum
+        return self.chains * (self.w - 1) // 2
+
+    def label(self, name):
+        """Hash label. The draft set keeps the plain names; any other set
+        gets its own domain, so values of two sets never meet."""
+        return name if self.bits == 4 else name + b"%d" % self.w
+
+    def digits(self, d):
+        if self.bits == 8:
+            return list(d)
+        return [b >> 4 for b in d] + [b & 15 for b in d]
+
+
+W16 = Wots(FAST, 4)         # SHRINCS draft: 32 chains, target 240
+W256 = Wots(b"\x02", 8)     # 16 chains, target 2040
+WOTS = {p.kind: p for p in (W16, W256)}
 INNER = b"hd-lab/root/v1!\0"
 
 
@@ -50,47 +87,47 @@ def u32(i):
 
 # ---------------------------------------------------------------- WOTS+C ---
 
-def _chain(x, start, steps, pkseed, q, c):
+def _chain(p, x, start, steps, pkseed, q, c):
     for s in range(start, start + steps):
-        x = h16(b"F", pkseed, bytes([q, c, s]), x)
+        x = h16(p.label(b"F"), pkseed, bytes([q, c, s]), x)
     return x
 
 
-def _digits(pkseed, q, r, ctr, msg):
+def _digits(p, pkseed, q, r, ctr, msg):
     # SHRINCS also keys H_msg with sf_root. Here the root is recomputed by the
     # verifier and never sent, so it cannot be an input. pkseed is per anchor.
-    d = hashlib.sha256(TAG + b"Hmsg/" + pkseed + bytes([q]) + r +
+    d = hashlib.sha256(TAG + p.label(b"Hmsg") + b"/" + pkseed + bytes([q]) + r +
                        ctr.to_bytes(2, "big") + msg).digest()[:16]
-    return [b >> 4 for b in d] + [b & 15 for b in d]
+    return p.digits(d)
 
 
 def _wots_sk(sk, q, c):
     return prf(sk, b"wots", bytes([q, c]))[:16]
 
 
-def _wots_pk(sk, pkseed, q):
-    tops = b"".join(_chain(_wots_sk(sk, q, c), 0, W - 1, pkseed, q, c)
-                    for c in range(CHAINS))
-    return h16(b"T", pkseed, bytes([q]), tops)
+def _wots_pk(p, sk, pkseed, q):
+    tops = b"".join(_chain(p, _wots_sk(sk, q, c), 0, p.w - 1, pkseed, q, c)
+                    for c in range(p.chains))
+    return h16(p.label(b"T"), pkseed, bytes([q]), tops)
 
 
-def _wots_sign(sk, pkseed, q, r, msg):
+def _wots_sign(p, sk, pkseed, q, r, msg):
     for ctr in range(2**16):
-        d = _digits(pkseed, q, r, ctr, msg)
-        if sum(d) == TARGET:
+        d = _digits(p, pkseed, q, r, ctr, msg)
+        if sum(d) == p.target:
             return ctr.to_bytes(2, "big") + b"".join(
-                _chain(_wots_sk(sk, q, c), 0, d[c], pkseed, q, c)
-                for c in range(CHAINS))
+                _chain(p, _wots_sk(sk, q, c), 0, d[c], pkseed, q, c)
+                for c in range(p.chains))
     raise RuntimeError("grinding failed")
 
 
-def _wots_pk_from_sig(sig, pkseed, q, r, msg):
-    d = _digits(pkseed, q, r, int.from_bytes(sig[:2], "big"), msg)
-    if sum(d) != TARGET:
+def _wots_pk_from_sig(p, sig, pkseed, q, r, msg):
+    d = _digits(p, pkseed, q, r, int.from_bytes(sig[:2], "big"), msg)
+    if sum(d) != p.target:
         return None
-    tops = b"".join(_chain(sig[2+16*c:18+16*c], d[c], W - 1 - d[c], pkseed, q, c)
-                    for c in range(CHAINS))
-    return h16(b"T", pkseed, bytes([q]), tops)
+    tops = b"".join(_chain(p, sig[2+16*c:18+16*c], d[c], p.w - 1 - d[c], pkseed, q, c)
+                    for c in range(p.chains))
+    return h16(p.label(b"T"), pkseed, bytes([q]), tops)
 
 
 # ------------------------------------------- unbalanced tree (one anchor) ---
@@ -101,9 +138,9 @@ def _node(pkseed, j, left, right):
 
 class Anchor:
     """One pool entry: depth+1 one-time leaves, leaf 0 is cheapest to open."""
-    def __init__(self, sk, pkseed, depth):
-        self.sk, self.pkseed, self.depth = sk, pkseed, depth
-        self.leaves = [_wots_pk(sk, pkseed, q) for q in range(depth + 1)]
+    def __init__(self, sk, pkseed, depth, wots=W16):
+        self.sk, self.pkseed, self.depth, self.wots = sk, pkseed, depth, wots
+        self.leaves = [_wots_pk(wots, sk, pkseed, q) for q in range(depth + 1)]
         rest = self.leaves[depth]
         self.rest = {depth: rest}
         for j in range(depth - 1, -1, -1):
@@ -119,18 +156,22 @@ class Anchor:
         r = prf(self.sk, b"r", bytes([q]), msg)[:16]
         auth = b"" if q == self.depth else self.rest[q + 1]
         auth += b"".join(self.leaves[j] for j in range(q - 1, -1, -1))
-        return FAST + r + bytes([q]) + _wots_sign(
-            self.sk, self.pkseed, q, r, msg) + auth
+        return self.wots.kind + r + bytes([q]) + _wots_sign(
+            self.wots, self.sk, self.pkseed, q, r, msg) + auth
 
 
 def anchor_root_from_sig(sig, pkseed, msg):
-    """Recompute the anchor root from a 548+16q byte stateful signature."""
-    fixed = 1 + 16 + 1 + 2 + 16 * CHAINS
-    if len(sig) < fixed or sig[:1] != FAST or (len(sig) - fixed) % 16:
+    """Recompute the anchor root from a stateful signature. Its first byte
+    names the parameter set: 548+16q bytes for w=16, 292+16q for w=256."""
+    p = WOTS.get(sig[:1])
+    if p is None:
+        return None
+    fixed = 1 + 16 + 1 + 2 + 16 * p.chains
+    if len(sig) < fixed or (len(sig) - fixed) % 16:
         return None
     r, q = sig[1:17], sig[17]
     auth = [sig[i:i+16] for i in range(fixed, len(sig), 16)]
-    node = _wots_pk_from_sig(sig[18:fixed], pkseed, q, r, msg)
+    node = _wots_pk_from_sig(p, sig[18:fixed], pkseed, q, r, msg)
     if node is None or len(auth) not in (q, q + 1):
         return None
     if len(auth) == q + 1:          # inner leaf: combine with the rest node
@@ -284,19 +325,21 @@ def verify_fallback(dest, msg, wit):
 
 class Signer:
     """Cold side. In-memory state only."""
-    def __init__(self, seed, n=64, k=8, depth=3, account=0, restored=False):
+    def __init__(self, seed, n=64, k=8, depth=3, account=0, restored=False,
+                 wots=W16):
         # restored: rebuilt from seed alone. Used leaves are unknown, so the
         # fast path is disabled and only spend_fallback works.
         self.restored = restored
         if len(seed) != 32 or k & (k - 1) or not 1 <= k <= n:
             raise ValueError("bad parameters")
-        self._m = prf(seed, b"account", u32(account), u32(n), bytes([k, depth]))
+        self._m = prf(seed, b"account", u32(account), u32(n), bytes([k, depth]),
+                      b"" if wots is W16 else wots.kind)
         chain = prf(self._m, b"chain")
         self._authority = prf(self._m, b"authority")[:16]
         fb_root = F(INNER, self._authority)
         seeds = [prf(chain, b"pkseed", u32(a))[:16] for a in range(n)]
-        self._anchors = [Anchor(prf(self._m, b"anchor", u32(a)), seeds[a], depth)
-                         for a in range(n)]
+        self._anchors = [Anchor(prf(self._m, b"anchor", u32(a)), seeds[a], depth,
+                                wots) for a in range(n)]
         self.view = View(chain, fb_root, k, tuple(a.root for a in self._anchors))
         self._used = {}       # anchor index -> address index
         self._assigned = {}   # address index -> anchor index

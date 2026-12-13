@@ -238,9 +238,77 @@ class Fallback(unittest.TestCase):
             self.assertFalse((a & b) - public)
 
 
+class Wots256(unittest.TestCase):
+    """The second anchor parameter set: w = 256, 16 chains, target sum 2040."""
+    @classmethod
+    def setUpClass(cls):
+        cls.cold = hd.Signer(SEED, n=16, k=8, depth=3, wots=hd.W256)
+        cls.view = hd.View.decode(cls.cold.view.encode())
+
+    def test_sizes_and_fee_bump(self):
+        d = self.view.address(0)
+        w = self.cold.spend(0, b"tx")
+        self.assertEqual(len(w), 3 + 48 + 292 + 16 * 4)   # 407
+        self.assertTrue(hd.verify(d, b"tx", w))
+        bump = self.cold.spend(0, b"tx, higher fee")
+        self.assertEqual(len(bump), len(w) + 16)
+        self.assertTrue(hd.verify(d, b"tx, higher fee", bump))
+        self.assertEqual(bump[19:35], w[19:35])           # same anchor
+
+    def test_rejections(self):
+        d = self.view.address(1)
+        w = self.cold.spend(1, b"tx")
+        self.assertFalse(hd.verify(d, b"other", w))
+        self.assertFalse(hd.verify(self.view.address(2), b"tx", w))
+        for pos in (51, 52, 70, 80, 200, len(w) - 70):    # kind, r, counter, chains, auth
+            bad = w[:pos] + bytes([w[pos] ^ 1]) + w[pos+1:]
+            self.assertFalse(hd.verify(d, b"tx", bad), pos)
+        self.assertFalse(hd.verify(d, b"tx", w[:51] + hd.W16.kind + w[52:]))
+
+    def test_sets_do_not_mix(self):
+        other = hd.Signer(SEED, n=16, k=8, depth=3)
+        self.assertNotEqual(other.view.address(3), self.view.address(3))
+        self.assertFalse(set(other.view.anchors) & set(self.view.anchors))
+        # one seed and one anchor key under both sets: different leaves and roots
+        a16 = hd.Anchor(b"k" * 32, b"s" * 16, 1)
+        a256 = hd.Anchor(b"k" * 32, b"s" * 16, 1, hd.W256)
+        self.assertNotEqual(a16.root, a256.root)
+        sig = a256.sign(b"m")
+        self.assertEqual(hd.anchor_root_from_sig(sig, b"s" * 16, b"m"), a256.root)
+        self.assertIsNone(hd.anchor_root_from_sig(b"\x03" + sig[1:], b"s" * 16, b"m"))
+
+    def test_verification_work(self):
+        """Chain calls in one verification: 480 - 240 and 4080 - 2040."""
+        seen = collections.Counter()
+        real = hd.h16
+
+        def counting(label, *parts):
+            seen[label] += 1
+            return real(label, *parts)
+
+        for wots, label, want in ((hd.W16, b"F", 240), (hd.W256, b"F256", 2040)):
+            cold = hd.Signer(SEED, n=8, k=8, depth=0, wots=wots)
+            w = cold.spend(0, b"tx")
+            hd.h16 = counting
+            try:
+                seen.clear()
+                self.assertTrue(hd.verify(cold.view.address(0), b"tx", w))
+            finally:
+                hd.h16 = real
+            self.assertEqual(seen[label], want)
+
+    def test_no_shared_field_across_spends(self):
+        wits = [self.cold.spend(i, b"tx") for i in range(4, 10)]
+        for a, b in itertools.combinations(wits, 2):
+            self.assertFalse(fields(a) & fields(b))
+
+
 def sizes():
     print("\nsizes in bytes (witness only, no tx framing)")
     print("  plain SHRINCS first stateful spend: 596 (548 sig + 48 pk)")
+    cold = hd.Signer(SEED, n=8, k=8, depth=3, wots=hd.W256)
+    print(f"  pooled fast spend, k=8, w=256:      {len(cold.spend(0, b'tx'))}"
+          " (16 chains; 2040 chain calls to verify against 240)")
     print("  plain SHRINCS stateless spend:      5825 (5777 sig + 48 pk)")
     for k in (2, 4, 8, 16, 1024):
         levels = k.bit_length() - 1

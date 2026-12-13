@@ -7,6 +7,16 @@ namespace HdShrincs
 32 chain values, and `q + 1` authentication nodes for the `q`-th signature. -/
 def statefulSig (q : Nat) : Nat := 1 + 16 + 1 + 2 + 32 * 16 + 16 * (q + 1)
 
+/-- The same signature with `chains` chain values. 32 for w = 16, 16 for w = 256. -/
+def statefulSigC (chains q : Nat) : Nat := 1 + 16 + 1 + 2 + chains * 16 + 16 * (q + 1)
+
+/-- Chain calls in one verification: every chain is walked to its top, and
+the digits sum to the target. -/
+def verifyCalls (chains w target : Nat) : Nat := chains * (w - 1) - target
+
+/-- Fast witness for a signature of `sig` bytes. -/
+def fastWitnessS (levels sig : Nat) : Nat := 3 + 3 * 16 + sig + 16 * (levels + 1)
+
 /-- Fast witness: 3 header bytes, salt, anchor seed, blind, the signature,
 `levels` siblings and the fallback leaf. -/
 def fastWitness (levels q : Nat) : Nat := 3 + 3 * 16 + statefulSig q + 16 * (levels + 1)
@@ -42,6 +52,9 @@ def p2mrFast (levels q : Nat) : Nat :=
 
 /-- P2MR fallback witness: item count, proof, 34-byte script, control block
 with one sibling. -/
+def p2mrFastS (levels sig : Nat) : Nat :=
+  1 + item sig + item 50 + item (1 + 32 * (levels + 1))
+
 def p2mrFallback : Nat := 1 + item (proofBytes 1) + item 34 + item (1 + 32)
 
 theorem stateful_first : statefulSig 0 = 548 := by decide
@@ -57,6 +70,13 @@ theorem p2mr_fast_overhead : p2mrFast 3 0 = fastSerialized 3 0 + 66 := by decide
 theorem p2mr_fee_bump : p2mrFast 3 1 = p2mrFast 3 0 + 16 := by decide
 theorem p2mr_fallback : p2mrFallback = 4419 := by decide
 theorem p2mr_fallback_overhead : p2mrFallback = (1 + item fallbackWitness) + 20 := by decide
+theorem sig_w16 : statefulSigC 32 0 = statefulSig 0 := by decide
+theorem sig_w256 : statefulSigC 16 0 = 292 := by decide
+theorem fast_k8_w256 : fastWitnessS 3 (statefulSigC 16 0) = 407 := by decide
+theorem fast_w256_saving : fastWitness 3 0 - fastWitnessS 3 (statefulSigC 16 0) = 256 := by decide
+theorem p2mr_fast_k8_w256 : p2mrFastS 3 (statefulSigC 16 0) = 477 := by decide
+theorem verify_calls_w16 : verifyCalls 32 16 240 = 240 := by decide
+theorem verify_calls_w256 : verifyCalls 16 256 2040 = 2040 := by decide
 theorem xpub_1024 : xpubBytes 1024 = 16433 := by decide
 
 /-- The formula reproduces every measured proof size (1, 2, 4, 8, 16 outputs). -/

@@ -31,7 +31,7 @@
 \author{hdshrincs contributors\thanks{Research draft. Not peer reviewed. Prepared with AI assistance
 (drafting and Lean proofs by Claude, independent checks by a second model; see Section~\ref{sec:method}).
 Do not use with funds.}}
-\date{December 2026, draft v0.3}
+\date{December 2026, draft v0.4}
 
 \begin{document}
 \maketitle
@@ -488,7 +488,7 @@ Accepted fallback witness $\Rightarrow$ proof for $(s_i,y_i)$ bound to $(D_i,m)$
 Wallet forgery $\Rightarrow$ fresh anchor signature or fresh proof & \lean{forgery\_reduces} & \texttt{Scheme.lean}\\
 $N+1$ addresses over $N$ anchors share one (pigeonhole) & \lean{shared\_anchor} & \texttt{Budget.lean}\\
 Projection identity for a fixed assignment (see text) & \lean{real\_factors}, \lean{ideal\_factors}, \lean{splitBij} & \texttt{Unlink.lean}\\
-Byte counts (548, 663, 4395, 733, proof-size fit) & \lean{fast\_k8}, \lean{proof\_fit}, \dots & \texttt{Sizes.lean}\\
+Byte counts (548, 663, 4395, 733, 407, 477, proof-size fit) & \lean{fast\_k8}, \lean{proof\_fit}, \dots & \texttt{Sizes.lean}\\
 \bottomrule\end{tabular}}
 \caption{Machine-checked statements.}\label{tab:lean}
 \end{table}
@@ -536,6 +536,32 @@ witness at 80\% use without planning is about 730 bytes.
 \paragraph{Bitcoin weight.} Witness bytes cost one weight unit each. For a one-input transaction the
 input costs about 57.5 vB with a Taproot key spend, 191 vB with plain SHRINCS, 208 vB with the fast
 path and 1{,}141 vB with the fallback (\texttt{examples/02\_spend\_and\_fee\_bump.py}).
+
+\paragraph{Anchor parameters.} An anchor signs for one address, so its one-time signature can trade
+verifier work for bytes. WOTS+C cuts a 128-bit digest into digits of $\log_2 w$ bits, one
+16-byte chain value per digit, and fixes the digit sum, so there are no checksum chains. SHRINCS
+uses $w=16$. The prototype also has $w=256$:
+
+\begin{center}\begin{tabular}{@{}lrr@{}}\toprule
+ & $w=16$ & $w=256$\\\midrule
+Chains, target sum & 32, 240 & 16, 2{,}040\\
+Signature, first leaf & 548 & 292\\
+Normal spend, native & 663 & 407\\
+Normal spend, P2MR (serialized) & 733 & 477\\
+Chain calls to verify & 240 & 2{,}040\\
+Expected grinding trials to sign & 65.7 & 748.0\\\bottomrule
+\end{tabular}\end{center}
+
+Sizes and chain calls are measured; the trial counts are exact counts of digit vectors with the
+target sum (300 signatures averaged 735). Verification hashes 8.5 times as much. If a chain step
+is one SHA-256 compression, at the 118~ns we measured for a short input on a laptop, one $w=256$
+spend costs about 0.24~ms of chain hashing and a block of one million vbytes filled with such
+P2MR inputs (about 6{,}240) about 1.5~s on one core. That is an estimate under that assumption; the
+prototype uses two compressions per step. The two sets use separate hash domains and the verifier
+reads the set from the first signature byte. Theorem~\ref{thm:uf} holds for either set with
+$\Adv^{\mathrm{sig}}$ of that set; we did no parameter-specific analysis of $w=256$, and it is not
+in the SHRINCS draft, so a signature opcode would have to accept it. Larger $w$ continues the trade:
+$w=1024$ gives 13 chains and a 359-byte spend at 7{,}034 chain calls (computed, not built).
 
 \paragraph{Time.} Fallback prove and verify take 50 to 80 ms each through Python on an Apple laptop.
 Building a pool of 64 depth-3 anchors takes under a second in Python.
@@ -595,6 +621,8 @@ before a quantum adversary exists, at no cost to the option path.
 SLH-DSA key as the fallback: 5.8~KB and linkable once its pool is spent.
 \item \textbf{Assumption~\ref{as:hprf}} needs cryptanalytic attention or the standard-direction
 relation at about 616 more proof bytes.
+\item \textbf{Anchor parameters.} The $w=256$ set is a size experiment. Its verification cost and
+its concrete security were not analysed here beyond the counts in Section~\ref{sec:eval}.
 \item \textbf{Anchor scheme.} We assume Assumption~\ref{as:sig}. The message hash is keyed with
 $\mathit{pkseed}$ but not with the root, because the root is recomputed. SHRINCS's own proof is in
 progress.
