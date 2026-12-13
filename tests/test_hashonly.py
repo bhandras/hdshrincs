@@ -20,7 +20,9 @@ def flip(b, pos):
 
 
 def windows(stack):
-    data = btc.witness_bytes(stack)
+    """Every 16-byte window of the witness. The public constant of an unused
+    root slot is the same in every wallet, so it is cut out first."""
+    data = btc.witness_bytes(stack).replace(p2mr.DISABLED, b"")
     return {data[k:k + 16] for k in range(len(data) - 15)}
 
 
@@ -72,18 +74,18 @@ class HashOnly(unittest.TestCase):
     def test_fast_spend_unchanged(self):
         spk = self.view.script_pubkey(20)
         st = self.cold.spend(20, MSG)
-        self.assertEqual([len(x) for x in st], [548, 50, 129])
-        self.assertEqual(p2mr.witness_size(st), 733)
+        self.assertEqual([len(x) for x in st], [548, 68, 129])
+        self.assertEqual(p2mr.witness_size(st), 751)
         self.assertTrue(ho.verify(spk, MSG, st))
         bump = self.cold.spend(20, b"n" * 32)
-        self.assertEqual(p2mr.witness_size(bump), 749)
+        self.assertEqual(p2mr.witness_size(bump), 767)
         self.assertTrue(ho.verify(spk, b"n" * 32, bump))
 
     def test_stateless_spend(self):
         spk = self.view.script_pubkey(self.a)
         st = self.st[self.a]
-        self.assertEqual([len(x) for x in st], [5777, 50, 33])
-        self.assertEqual(p2mr.witness_size(st), 5866)
+        self.assertEqual([len(x) for x in st], [5777, 68, 33])
+        self.assertEqual(p2mr.witness_size(st), 5884)
         self.assertTrue(ho.verify(spk, MSG, st))
         self.assertFalse(ho.verify(spk, b"x" * 32, st))
         self.assertFalse(ho.verify(self.view.script_pubkey(self.b), MSG, st))
@@ -91,6 +93,31 @@ class HashOnly(unittest.TestCase):
             bad = list(st)
             bad[item] = flip(st[item], pos)
             self.assertFalse(ho.verify(spk, MSG, bad), (item, pos))
+
+    def test_fallback_leaf_slots(self):
+        # Stateful part disabled with the constant. The blind is outside the
+        # key, so the root slots of a fallback leaf do not depend on the address.
+        keys = set()
+        for i in range(40):
+            blind, pkseed, sl_root, sf_root = p2mr.parse_key_script(self.view.fallback_script(i))
+            m = self.view.key_index(i)
+            self.assertEqual(sf_root, p2mr.DISABLED)
+            self.assertEqual((pkseed, sl_root), (self.view.key_seed(m), self.view.stateless[m]))
+            keys.add((pkseed, sl_root, sf_root))
+        self.assertLessEqual(len(keys), 4)
+
+    def test_self_made_key_does_not_fit_a_slot(self):
+        # A stateful key made by someone else under the honest seed, tried on
+        # the fallback leaf. Its root would have to equal the constant.
+        spk = self.view.script_pubkey(self.a)
+        st = self.st[self.a]
+        _, pkseed, _, sf_root = p2mr.parse_key_script(st[1])
+        own = pool.Anchor(b"z" * 32, pkseed, 3)
+        signed = p2mr.signed_msg(p2mr.leaf_hash(st[1]), MSG)
+        sig = own.sign(signed)
+        self.assertEqual(pool.anchor_root_from_sig(sig, pkseed, signed), own.root)
+        self.assertNotEqual(own.root, sf_root)
+        self.assertFalse(ho.verify(spk, MSG, [sig, st[1], st[2]]))
 
     def test_paths_do_not_cross(self):
         spk = self.view.script_pubkey(self.a)
@@ -105,10 +132,10 @@ class HashOnly(unittest.TestCase):
         a, b, c = self.st[self.a], self.st[self.b], self.st[self.c]
         # same key: the 32 key bytes are visible in both
         shared = windows(a) & windows(b)
-        self.assertIn(a[1][1:17], shared)
-        self.assertIn(a[1][17:33], shared)
-        self.assertEqual(a[1][1:33], b[1][1:33])
-        self.assertNotEqual(a[1][33:49], b[1][33:49])       # blinds differ
+        self.assertIn(a[1][19:35], shared)                  # pk_seed
+        self.assertIn(a[1][35:51], shared)                  # stateless root
+        self.assertEqual(a[1][19:], b[1][19:])              # the whole key push
+        self.assertNotEqual(a[1][1:17], b[1][1:17])         # blinds differ
         # another key: nothing in common
         self.assertFalse(windows(a) & windows(c))
         # a fast spend shares nothing with any stateless spend
@@ -141,7 +168,7 @@ class HashOnly(unittest.TestCase):
     def test_w256_fast_spend(self):
         cold = ho.Signer(SEED, n=16, k=8, depth=1, m=1, wots=pool.W256)
         st = cold.spend(0, MSG)
-        self.assertEqual(p2mr.witness_size(st), 477)
+        self.assertEqual(p2mr.witness_size(st), 495)
         self.assertTrue(ho.verify(cold.view.script_pubkey(0), MSG, st))
 
 

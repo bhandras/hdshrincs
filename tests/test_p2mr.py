@@ -24,12 +24,12 @@ class Fast(unittest.TestCase):
         spk = p2mr.script_pubkey(s.view, 7)
         st = p2mr.spend(s, 7, b"tx")
         self.assertTrue(p2mr.verify(spk, b"tx", st))
-        # sig 548, script 50, control 1 + 32 * (1 + log2 K) = 129
-        self.assertEqual([len(x) for x in st], [548, 50, 129])
-        self.assertEqual(p2mr.witness_size(st), 733)
+        # sig 548, script 68, control 1 + 32 * (1 + log2 K) = 129
+        self.assertEqual([len(x) for x in st], [548, 68, 129])
+        self.assertEqual(p2mr.witness_size(st), 751)
         st2 = p2mr.spend(s, 7, b"tx bumped")
         self.assertTrue(p2mr.verify(spk, b"tx bumped", st2))
-        self.assertEqual(p2mr.witness_size(st2), 749)
+        self.assertEqual(p2mr.witness_size(st2), 767)
         self.assertEqual(st2[1], st[1])           # same anchor, same leaf
 
     def test_address_shape(self):
@@ -100,7 +100,10 @@ class Fast(unittest.TestCase):
         for i in range(12):
             st = p2mr.spend(s, i, b"tx%d" % i)
             self.assertTrue(p2mr.verify(p2mr.script_pubkey(s.view, i), b"tx%d" % i, st))
-            wits.append(btc.witness_bytes(st))
+            # The constant of the unused root slot is public and the same in
+            # every wallet. Cut it out, then no 16-byte window may repeat.
+            self.assertEqual(btc.witness_bytes(st).count(p2mr.DISABLED), 1)
+            wits.append(btc.witness_bytes(st).replace(p2mr.DISABLED, b""))
         seen = {}
         for n, w in enumerate(wits):
             for off in range(len(w) - 15):
@@ -118,12 +121,12 @@ class Fast(unittest.TestCase):
 
 
 class Wots256(unittest.TestCase):
-    def test_fast_spend_is_477_bytes(self):
+    def test_fast_spend_is_495_bytes(self):
         cold = pool.Signer(SEED, n=16, k=8, depth=1, wots=pool.W256)
         spk = p2mr.script_pubkey(cold.view, 0)
         st = p2mr.spend(cold, 0, MSG)
-        self.assertEqual([len(x) for x in st], [292, 50, 129])
-        self.assertEqual(p2mr.witness_size(st), 477)
+        self.assertEqual([len(x) for x in st], [292, 68, 129])
+        self.assertEqual(p2mr.witness_size(st), 495)
         self.assertTrue(p2mr.verify(spk, MSG, st))
         self.assertFalse(p2mr.verify(spk, b"x" * 32, st))
 
@@ -151,8 +154,34 @@ class Hashing(unittest.TestCase):
             self.assertEqual(node, r)
             self.assertEqual(len(path), 3)
 
+    def test_option_leaf_slots(self):
+        # The blind is pushed and dropped. The stateless-root slot is the
+        # constant, so no root slot of any option leaf depends on the address.
+        signer = pool.Signer(SEED, n=16, k=8, depth=3)
+        blinds = set()
+        for i in range(20):
+            options, _, _, _, picks = p2mr._tree(signer.view, i)
+            for script, a in zip(options, picks):
+                blind, pkseed, sl_root, sf_root = p2mr.parse_key_script(script)
+                self.assertEqual(sl_root, p2mr.DISABLED)
+                self.assertEqual((pkseed, sf_root), (signer.view.pkseed(a), signer.view.anchors[a]))
+                self.assertEqual(script[:1] + script[17:19], b"\x10\x75\x30")
+                blinds.add(blind)
+        self.assertEqual(len(blinds), 20 * 8)
+
+    def test_old_leaf_shape_is_rejected(self):
+        # The earlier 50-byte leaf, blind in the stateless-root slot.
+        self.assertIsNone(p2mr.parse_key_script(
+            b"\x30" + bytes(48) + bytes([p2mr.OP_CHECKSHRINCS])))
+        good = p2mr.key_script(b"b" * 16, b"s" * 16, bytes(16), b"r" * 16)
+        self.assertEqual(p2mr.parse_key_script(good), (b"b" * 16, b"s" * 16, bytes(16), b"r" * 16))
+        for pos in (0, 17, 18, 67):
+            bad = good[:pos] + bytes([good[pos] ^ 1]) + good[pos + 1:]
+            self.assertIsNone(p2mr.parse_key_script(bad), pos)
+
     def test_script_sizes(self):
-        self.assertEqual(len(p2mr.option_script(bytes(16), bytes(16), bytes(16))), 50)
+        self.assertEqual(len(p2mr.option_script(bytes(16), bytes(16), bytes(16))), 68)
+        self.assertEqual(p2mr.KEY_SCRIPT_BYTES, 68)
         self.assertEqual(len(p2mr.fallback_script(bytes(16), bytes(16))), 34)
 
 

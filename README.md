@@ -16,7 +16,7 @@ part. HD-SHRINCS gives a watch-only party a view key of `49 + 16N` bytes. From i
 prototype). Spends are unlinkable to anyone without the view key. A normal spend is a 663-byte witness and uses only hashing. When the pool of one-time anchors
 runs out, or signing state is lost, the signer uses a stateless 4,395-byte fallback based on a
 zero-knowledge proof. Several fallback inputs of one wallet can share one proof. A second mode, hash-only,
-replaces the proof with a SHRINCS stateless signature (5,866-byte fallback witness, SHA-256 only).
+replaces the proof with a SHRINCS stateless signature (5,884-byte fallback witness, SHA-256 only).
 See "Hash-only mode".
 
 ## FAQ
@@ -50,7 +50,7 @@ spend is a script-path spend with an ordinary SHRINCS key in the leaf.
 Use hash-only mode. It is implemented (`hdshrincs/hashonly.py`, `examples/06_hash_only.py`). The
 fallback leaf is a SHRINCS key and the normal path is unchanged. The cost:
 
-- The fallback witness is 5,866 bytes, against 4,419 for the proof.
+- The fallback witness is 5,884 bytes, against 4,419 for the proof.
 - Two fallback spends link to each other when they use the same one of the wallet's `M` stateless
   keys. They never link to a fast spend.
 - The view key is `37 + 16(N + M)` bytes.
@@ -86,12 +86,13 @@ Per input, serialized witness. All rows except the plain SHRINCS row are measure
 |---|---:|---:|
 | P2TR key spend | 66 | 57.50 |
 | One SHRINCS key in a P2MR leaf, no HD (computed, not built) | 605 | 192.25 |
-| HD-SHRINCS normal spend on P2MR | 733 | 224.25 |
-| HD-SHRINCS normal spend on P2MR, w = 256 anchors | 477 | 160.25 |
+| HD-SHRINCS normal spend on P2MR | 751 | 228.75 |
+| HD-SHRINCS normal spend on P2MR, w = 256 anchors | 495 | 164.75 |
 | HD-SHRINCS proof fallback on P2MR | 4,419 | 1,145.75 |
-| HD-SHRINCS hash-only fallback on P2MR | 5,866 | 1,507.50 |
+| HD-SHRINCS hash-only fallback on P2MR | 5,884 | 1,512.00 |
 
-HD costs 128 bytes per spend on P2MR: four 32-byte hashes in the control block.
+HD costs 146 bytes per spend on P2MR: four 32-byte hashes in the control block, plus 18 bytes
+for the blind in the key leaf.
 
 The w = 256 row costs 8.5 times the verification hashing, and the opcode must accept a signature
 parameter set that is not in the SHRINCS draft.
@@ -133,7 +134,7 @@ Witness bytes, excluding transaction framing. From the evaluation table in `pape
 - A fee bump on the same address costs 16 more bytes.
 - Fallback is 49 bytes of opening plus a 4,346-byte proof. It was 4,635 bytes (65 + 4,570) in format lab-v0.
 - Fallback prove and verify take 50 to 80 ms each through Python (paper, section Evaluation).
-- With the w = 256 anchor set a normal spend is 407 bytes (477 on P2MR) for 8.5 times the
+- With the w = 256 anchor set a normal spend is 407 bytes (495 on P2MR) for 8.5 times the
   verification hashing. Not in the SHRINCS draft. See "Smaller signatures: w = 256 anchors".
 
 ## How it works
@@ -287,8 +288,8 @@ Hash-only mode (`tests/test_hashonly.py`, no proof library needed):
 - Stateless signature size (5,777 bytes), verification, rejection of changed message, key, root,
   length and flipped bytes.
 - View key encode, decode and size.
-- Fast spend unchanged: 733 bytes, 749 after a fee bump, 477 with w = 256.
-- Fallback spend: stack `[5,777, 50, 33]`, 5,866 bytes witness, wrong message, wrong address and
+- Fast spend: 751 bytes, 767 after a fee bump, 495 with w = 256.
+- Fallback spend: stack `[5,777, 68, 33]`, 5,884 bytes witness, wrong message, wrong address and
   tampered items rejected.
 - The two paths do not cross: a stateless signature fails in an option leaf, a stateful one fails
   in the fallback leaf.
@@ -311,8 +312,8 @@ Hash-only mode (`tests/test_hashonly.py`, no proof library needed):
 - The case split of the first one is machine-checked (`lean/HdShrincs/HashOnly.lean`).
 - One referee pass by a second model. It found a wrong hash term, a missing signing limit and two
   false steps in the unlinkability proof. All are repaired. The repaired version was not re-refereed.
-- Known weakness, by design of the leaf: a view-key holder attacks the blind slots with as many
-  targets as there are leaves under one seed. See "Blind slots" in "Hash-only mode".
+- The blind-slot weakness found during the proofs is fixed by the constant-slot leaf. This change
+  came after the referee pass. See "Blind slots" in "Hash-only mode".
 - The stateless signature is a stand-in, not the SHRINCS reference code.
 
 **Not proved for the proof fallback on P2MR.** The original two theorems are stated for the native
@@ -375,9 +376,9 @@ The same seed gives different anchors and addresses for the two sets.
 | Stateful signature, first leaf | 548 | 292 |
 | Native fast witness, K = 8 | 663 | 407 |
 | Native fast witness, serialized with length prefixes | 667 | 411 |
-| P2MR fast witness, K = 8 | 733 | 477 |
+| P2MR fast witness, K = 8 | 751 | 495 |
 | Per input weight / vbytes, native | 831 / 207.75 | 575 / 143.75 |
-| Per input weight / vbytes, P2MR | 897 / 224.25 | 641 / 160.25 |
+| Per input weight / vbytes, P2MR | 915 / 228.75 | 659 / 164.75 |
 | Chain hash calls in one verification | 240 | 2,040 |
 | Chain hash calls to sign (after grinding) | 240 | 2,040 |
 | Chain hash calls to generate one one-time leaf | 480 | 4,080 |
@@ -394,8 +395,8 @@ Verification time, **estimate**. Assumptions:
 | | w = 16 | w = 256 |
 |---|---:|---:|
 | Chain hashing, one spend | about 0.03 ms | about 0.24 ms |
-| Inputs in 1,000,000 vbytes of P2MR spends | about 4,459 | about 6,240 |
-| Chain hashing for that block, one core | about 0.13 s | about 1.5 s |
+| Inputs in 1,000,000 vbytes of P2MR spends | about 4,371 | about 6,070 |
+| Chain hashing for that block, one core | about 0.12 s | about 1.5 s |
 
 What it costs:
 
@@ -434,12 +435,13 @@ until spent by a per-address nonce in the leaf script.
   fallback leaf, which is the shape of a P2MR output. An option leaf is that proposal's script form:
   a nonce (our blind), then the anchor key.
 - Measured, not estimated: `hdshrincs/p2mr.py` encodes the same address as a P2MR script tree and
-  `examples/05_p2mr.py` spends it. Fast witness 733 bytes at K = 8 (667 serialized native), 749 after a
-  fee bump. Fallback witness 4,419 bytes (4,399 serialized native). The extra bytes are the 50-byte
-  leaf script and the control block, which carries 32-byte hashes.
+  `examples/05_p2mr.py` spends it. Fast witness 751 bytes at K = 8 (667 serialized native), 767 after a
+  fee bump. Fallback witness 4,419 bytes (4,399 serialized native). The extra bytes are the 68-byte
+  key leaf script and the control block, which carries 32-byte hashes.
 - Both opcodes are hypothetical (`OP_CHECKSHRINCS`, `OP_CHECKHDPROOF`). The option leaf only needs a
   SHRINCS signature-check opcode that accepts a standard 48-byte key. The anchor root goes in the
-  stateful-root slot and the blind in the stateless-root slot.
+  stateful-root slot, the stateless-root slot is the constant `zeros(16)`, and the blind is pushed
+  and dropped.
 - BIP 342 limits stack elements to 520 bytes. A 548-byte signature and a 4,346-byte proof need that
   limit lifted or worked around, as any hash-based signature opcode would.
 - A Schnorr leaf can be added beside the fallback leaf without making the option path longer.
@@ -464,29 +466,31 @@ parameter set is 2^40 signatures per key.
 
 ### The leaf
 
-Fallback leaf script, 50 bytes, the same template as an option leaf:
+Fallback leaf script, 68 bytes, the same template as an option leaf:
 
-`0x30 || pk_seed_m || stateless_root_m || blind_i || OP_CHECKSHRINCS`
+`<blind_i> OP_DROP <pk_seed_m || stateless_root_m || zeros(16)> OP_CHECKSHRINCS`
 
-- It is a SHRINCS key with the stateful part disabled. The per-address blind sits in the
-  stateful-root slot. Making a stateful signature that recomputes to it is a 128-bit hash search,
-  minus the multi-target loss in "Blind slots" below.
-- An option leaf is the mirror image: the blind sits in the stateless-root slot.
+- It is a SHRINCS key with the stateful part disabled. The stateful-root slot is the constant
+  `zeros(16)`, as the SHRINCS draft suggests for disabling a component.
+- The per-address blind is pushed and dropped. It is in the leaf hash and used for nothing else.
+- An option leaf is the mirror image: the stateless-root slot is `zeros(16)` and the anchor root is
+  in the stateful-root slot.
 - The wallet has `M` stateless keys. Address `i` uses key `m = PRF(C, "slpick", i) mod M`.
   `pk_seed_m = PRF(C, "slseed", m)[:16]`, `blind_i = PRF(C, "slblind", i)[:16]`.
 - View key: `K (1) || C (32) || N (2) || M (2) || N anchor roots || M stateless roots`, which is
   `37 + 16(N + M)` bytes. No proof root.
 - `OP_CHECKSHRINCS` accepts either signature kind for the 48-byte key, as the draft's
   `shrincs_verify` does. First signature byte `0xFF` is stateless: it is checked against the
-  stateless-root slot, with the stateful-root slot prepended to the message. Any other kind is
+  stateless-root slot, with the stateful-root slot prepended to the message. In the fallback leaf
+  that slot is `zeros(16)`, so the stateless signature signs `zeros(16) || signed_msg`. Any other kind is
   stateful and is checked against the stateful-root slot.
 
 ### Spends
 
 | Spend | Stack | Serialized witness |
 |---|---|---:|
-| Fast | signature 548, script 50, control block 129 | 733 (477 with w = 256) |
-| Fallback | stateless signature 5,777, script 50, control block 33 | 5,866 |
+| Fast | signature 548, script 68, control block 129 | 751 (495 with w = 256) |
+| Fallback | stateless signature 5,777, script 68, control block 33 | 5,884 |
 
 - The fast spend is unchanged.
 - The fallback spend needs no signing state. It works for a signer restored from seed and for an
@@ -496,7 +500,7 @@ Fallback leaf script, 50 bytes, the same template as an option leaf:
 
 | | Proof leaf | SHRINCS stateless leaf |
 |---|---|---|
-| Fallback witness | 4,419 | 5,866 |
+| Fallback witness | 4,419 | 5,884 |
 | Assumptions | SHA-256, AES-128, VOLE-in-the-Head | SHA-256 only |
 | Opcodes beyond the SHRINCS signature check | one (`OP_CHECKHDPROOF`) | none |
 | Fallback spends link to each other | never | when they share one of the `M` keys |
@@ -528,28 +532,33 @@ they share the address.
 
 ### Blind slots
 
-Found while writing the proofs. Not fixed in the prototype.
+Found while writing the proofs. Fixed.
 
-- What triggers it: the blind sits in a root slot, and the opcode accepts any signature whose
+The earlier leaf put the blind in a root slot:
+
+- What triggered it: the blind sat in a root slot, and the opcode accepts any signature whose
   recomputed root equals that slot.
-- What an attacker does: makes a key of their own under an honest seed and varies one tree node.
-  Each try gives a new root. A hit on the blind of any leaf under that seed lets them sign for
+- What an attacker did: made a key of their own under an honest seed and varied one tree node.
+  Each try gave a new root. A hit on the blind of any leaf under that seed let them sign for
   that address. The root does not depend on the message (checked on the prototype's verifier).
 - Who: someone who knows unopened blinds, so a view-key holder.
 - Cost: about `2^128 / lambda` hashes, where `lambda` is the number of funded leaves under one seed.
-  `2^16` funded addresses and `M = 64` give about `2^118`. The whole `2^32` index space gives `2^102`.
-- Fix: put a constant in the unused slot and commit the blind elsewhere in the leaf:
-  `<blind> OP_DROP <seed || root || zeros(16)> OP_CHECKSHRINCS`. One target per seed. 18 more bytes
-  per spend (733 to 751 fast, 5,866 to 5,884 fallback). The draft already suggests the constant.
-- The native format is not affected. The P2MR proof mode's option leaves are.
+  `2^16` funded addresses and `M = 64` gave about `2^118`. The whole `2^32` index space gave `2^102`.
+
+The current leaf puts the constant `zeros(16)` in the unused slot and commits the blind with
+`<blind> OP_DROP`. There is one target per seed. It costs 18 bytes per spend (733 to 751 fast,
+5,866 to 5,884 fallback). Tests `test_option_leaf_slots`, `test_fallback_leaf_slots` and
+`test_self_made_key_does_not_fit_a_slot` cover it.
+
+The native format was not affected. The P2MR proof mode's option leaves were.
 
 ### Measured numbers
 
 | | Value |
 |---|---|
 | Stateless signature | 5,777 bytes |
-| P2MR fallback witness | 5,866 bytes. Per input 6,030 WU, 1,507.50 vB |
-| P2MR fast witness | 733 bytes, 749 after one fee bump, 477 with w = 256 |
+| P2MR fallback witness | 5,884 bytes. Per input 6,048 WU, 1,512.00 vB |
+| P2MR fast witness | 751 bytes, 767 after one fee bump, 495 with w = 256 |
 | View key, N = 1,024, M = 64 | 17,445 bytes (proof mode: 16,433) |
 | View key, N = 1,024, M = 1,024 | 32,805 bytes |
 | Stateless key generation | 287,743 hash calls, 0.23 s in Python |
@@ -595,9 +604,7 @@ From the paper:
 4. Specify top-up: epochs, index ranges, descriptor format.
 5. Human cryptographic review.
 6. Replace the stateless stand-in with the SHRINCS reference code.
-7. Decide on the constant-slot leaf (18 bytes per spend, removes the multi-target loss on the blind
-   slots).
-8. A second referee pass on the repaired hash-only proofs.
+7. A second referee pass on the repaired hash-only proofs.
 
 ## References
 

@@ -334,18 +334,24 @@ encoding is separate from the native format in sections 5 to 8.
 
 ### Leaf scripts
 
-Option leaf, 50 bytes. One per pick `j`, with `a = picks[j]`:
+Option leaf, 68 bytes: `<blind> OP_DROP <pk_seed || zeros(16) || anchor_root> OP_CHECKSHRINCS`.
+One per pick `j`, with `a = picks[j]`:
 
-| Bytes | Field |
-|---:|---|
-| 1 | `0x30` (push 48) |
-| 16 | `pk_seed = view.pkseed(a)` |
-| 16 | `blind = blinds[j]` (stateless-root slot of a SHRINCS key) |
-| 16 | `root = view.anchors[a]` (stateful-root slot) |
-| 1 | `0xBB` `OP_CHECKSHRINCS` |
+| Offset | Bytes | Field |
+|---:|---:|---|
+| 0 | 1 | `0x10` (push 16) |
+| 1 | 16 | `blind = blinds[j]` |
+| 17 | 1 | `0x75` `OP_DROP` |
+| 18 | 1 | `0x30` (push 48) |
+| 19 | 16 | `pk_seed = view.pkseed(a)` |
+| 35 | 16 | `zeros(16)` (stateless-root slot, disabled) |
+| 51 | 16 | `root = view.anchors[a]` (stateful-root slot) |
+| 67 | 1 | `0xBB` `OP_CHECKSHRINCS` |
 
-The push has the layout of a SHRINCS key `pk_seed || sl_root || sf_root`. The blind hides the leaf
-and acts as the per-address nonce.
+The 48-byte push has the layout of a SHRINCS key `pk_seed || sl_root || sf_root`. The unused slot
+is the public constant `zeros(16)`, which is how the SHRINCS draft disables a component. The blind
+is a per-address nonce. It is pushed and dropped: it is in the leaf hash and used for nothing else.
+It is not in a root slot, so a view-key holder has one target per seed, not one per leaf.
 
 Fallback leaf, 34 bytes:
 
@@ -381,12 +387,12 @@ bytes per path element, from the leaf up to the root.
 | Path | Item | Bytes | With length prefix |
 |---|---|---:|---:|
 | Fast, K = 8, w = 16 | signature (first use of an anchor) | 548 | 551 |
-| | option script | 50 | 51 |
+| | option script | 68 | 69 |
 | | control block `1 + 4 * 32` | 129 | 130 |
 | | stack count | | 1 |
-| | **witness** | | **733** |
+| | **witness** | | **751** |
 | Fast, after one fee bump, w = 16 | signature | 564 | 567 |
-| | **witness** | | **749** |
+| | **witness** | | **767** |
 | Fallback | proof | 4,346 | 4,349 |
 | | fallback script | 34 | 35 |
 | | control block `1 + 32` | 33 | 34 |
@@ -394,7 +400,7 @@ bytes per path element, from the leaf up to the root.
 | | **witness** | | **4,419** |
 
 Each fee bump on the same address adds 16 bytes (one more tree node in the signature). With the
-w = 256 set the first-use signature is 292 bytes and the P2MR fast witness is 477 bytes (K = 8).
+w = 256 set the first-use signature is 292 bytes and the P2MR fast witness is 495 bytes (K = 8).
 
 ### Spending
 
@@ -413,11 +419,15 @@ No view key. Steps:
 4. `leaf = leaf_hash(script)`. Fold the path with `branch`. Compare with the program in constant
    time.
 5. Match the script against the two templates only.
-   - 50 bytes, starts `0x30`, ends `0xBB`: `anchor_root_from_sig(sig, pk_seed, signed_msg(leaf, msg))`
+   - 68 bytes, starts `0x10`, `script[17] = 0x75`, `script[18] = 0x30`, ends `0xBB`: `anchor_root_from_sig(sig, pk_seed, signed_msg(leaf, msg))`
      must equal the root in the script.
    - 34 bytes, starts `0x20`, ends `0xBC`: `zk.verify([(x, y)], proof, context)` with
      `context = TAG || "p2mr-fallback/" || leaf || msg`.
    - Any other script: reject.
+
+2026-12-13: key leaves changed from 50 to 68 bytes. The blind moved out of the root slot into
+`<blind> OP_DROP`, and the unused slot is `zeros(16)`. Addresses from before this change are not
+compatible.
 
 ## Hash-only mode on P2MR
 
@@ -463,28 +473,33 @@ from the `M` stateless roots.
 
 ### Fallback leaf
 
-50 bytes, the same template as the option leaf.
+68 bytes, the same template as the option leaf:
+`<blind_i> OP_DROP <pk_seed_m || stateless_root_m || zeros(16)> OP_CHECKSHRINCS`.
 
 | Offset | Bytes | Field |
 |---:|---:|---|
-| 0 | 1 | `0x30` (push 48) |
-| 1 | 16 | `pk_seed_m` |
-| 17 | 16 | `root_m` (stateless-root slot) |
-| 33 | 16 | `blind_i` (stateful-root slot) |
-| 49 | 1 | `0xBB` `OP_CHECKSHRINCS` |
+| 0 | 1 | `0x10` (push 16) |
+| 1 | 16 | `blind_i` |
+| 17 | 1 | `0x75` `OP_DROP` |
+| 18 | 1 | `0x30` (push 48) |
+| 19 | 16 | `pk_seed_m` |
+| 35 | 16 | `root_m` (stateless-root slot) |
+| 51 | 16 | `zeros(16)` (stateful-root slot, disabled) |
+| 67 | 1 | `0xBB` `OP_CHECKSHRINCS` |
 
-The push has the layout of a SHRINCS key `pk_seed || sl_root || sf_root`. The stateful part is
-disabled: nobody can make a stateful signature that recomputes to `blind_i`. An option leaf is the
-mirror image: its blind is in the stateless-root slot (offset 17), its anchor root in the stateful
-slot (offset 33).
+The 48-byte push has the layout of a SHRINCS key `pk_seed || sl_root || sf_root`. The stateful part
+is disabled with the constant `zeros(16)`, as the SHRINCS draft suggests. The blind is pushed and
+dropped. An option leaf is the mirror image: its stateless-root slot (offset 35) is `zeros(16)` and
+its anchor root is in the stateful slot (offset 51).
 
 Tree: `root = branch(options_root, leaf_hash(fallback_script))`, as before. The fallback leaf is at
 depth 1.
 
 ### `OP_CHECKSHRINCS` dispatch
 
-For a 50-byte script that starts `0x30` and ends `0xBB`, with `pk_seed = script[1:17]`,
-`sl_root = script[17:33]`, `sf_root = script[33:49]`, `signed = signed_msg(leaf, msg)`:
+For a 68-byte script that starts `0x10`, has `0x75` at offset 17 and `0x30` at offset 18, and ends
+`0xBB`, with `pk_seed = script[19:35]`, `sl_root = script[35:51]`, `sf_root = script[51:67]`,
+`signed = signed_msg(leaf, msg)`:
 
 | First signature byte | Kind | Check |
 |---|---|---|
@@ -492,15 +507,16 @@ For a 50-byte script that starts `0x30` and ends `0xBB`, with `pk_seed = script[
 | anything else | stateful | the anchor root recomputed from `sig`, `pk_seed` and `signed`, must equal `sf_root` |
 
 This is the SHRINCS draft's `shrincs_verify` rule: the verifier prepends the stateful-root slot to
-the message of a stateless signature. In the fallback leaf that slot holds `blind_i`, so the
-stateless signature covers the blind. An option leaf given a stateless signature fails, because
-`sl_root` holds a blind. A fallback leaf given a stateful signature fails, because no anchor root
-equals the blind.
+the message of a stateless signature. In the fallback leaf that slot holds `zeros(16)`, so
+the stateless signature signs `zeros(16) || signed_msg`. An option leaf accepts a stateless signature
+only if its recomputed root is `zeros(16)`, and a fallback leaf accepts a stateful signature only
+if its recomputed root is `zeros(16)`. Either is a 128-bit hash search with one target per seed.
 
 ### Message covered by the stateless signature
 
-`blind_i || signed_msg(leaf_hash, msg)`, with `signed_msg(leaf, msg) = tagged_hash("HdShrincs/p2mr/lab-v1", leaf || msg)`
-and `leaf_hash` the leaf hash of the fallback script. 16 + 32 = 48 bytes.
+`zeros(16) || signed_msg(leaf_hash, msg)`, with `signed_msg(leaf, msg) = tagged_hash("HdShrincs/p2mr/lab-v1", leaf || msg)`
+and `leaf_hash` the leaf hash of the fallback script. 16 + 32 = 48 bytes. The first 16 bytes are the
+stateful-root slot, which is the constant. The blind is not signed; it is bound by the leaf hash.
 
 ### Witness
 
@@ -509,14 +525,14 @@ Stack `[signature, script, control block]`.
 | Item | Bytes | With length prefix |
 |---|---:|---:|
 | stateless signature | 5,777 | 5,780 |
-| fallback script | 50 | 51 |
+| fallback script | 68 | 69 |
 | control block `0xC1` + option root | 33 | 34 |
 | stack count | | 1 |
-| **witness** | | **5,866** |
+| **witness** | | **5,884** |
 
-Per input, with 41 non-witness bytes: 164 + 5,866 = 6,030 WU, 1,507.50 vB.
+Per input, with 41 non-witness bytes: 164 + 5,884 = 6,048 WU, 1,512.00 vB.
 
-The fast witness is unchanged: 733 bytes, 749 after one fee bump, 477 with `W256`.
+The fast witness is as in the P2MR section: 751 bytes, 767 after one fee bump, 495 with `W256`.
 
 Spending: `Signer.spend_stateless(i, msg)` signs with stateless key `m`. It needs no anchor state.
 `Signer.spend` is the fast path and raises `LookupError` when the signer was restored from seed or

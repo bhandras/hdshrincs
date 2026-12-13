@@ -2,12 +2,15 @@
 The deterministic core of the unforgeability proof for the hash-only P2MR
 mode (Theorem 3 in the paper).
 
-An address is a script tree whose leaves are 48-byte keys in SHRINCS layout:
-seed, stateless-root slot, stateful-root slot. An option leaf holds an anchor
-root in the stateful slot and a blind in the stateless slot. The fallback leaf
-holds a stateless root in the stateless slot and a blind in the stateful slot.
-The verifier knows none of this. It checks the script against the tree and
-then checks the signature against the slot that matches the signature's kind.
+An address is a script tree whose leaves are a blind and a 48-byte key in
+SHRINCS layout: seed, stateless-root slot, stateful-root slot. An option leaf
+holds an anchor root in the stateful slot and a constant in the stateless
+slot. The fallback leaf holds a stateless root in the stateless slot and the
+constant in the stateful slot. The blind is hashed into the leaf and used for
+nothing else. The verifier knows none of this. It checks the script against
+the tree and then checks the signature against the slot that matches the
+signature's kind. Lean keeps the slot contents abstract: "disabled" below
+means whatever the unused slot of that leaf holds.
 
 Statement: if the hashes bind the target address, the signed-message hash
 binds what the signer signed, and no script belongs to two addresses, then a
@@ -18,8 +21,8 @@ about that witness's own script, signature and computed message:
   never signed under that anchor,
 * a stateless signature for that address's stateless key on a message the
   signer never signed under that key,
-* a stateless signature that verifies against a blind,
-* a stateful signature that recomputes to a blind.
+* a stateless signature that verifies against the disabled slot of an option leaf,
+* a stateful signature that recomputes to the disabled slot of the fallback leaf.
 -/
 import HdShrincs.P2mr
 
@@ -47,10 +50,12 @@ theorem leaf_unique {α δ : Type} (h : ScriptHash α δ) :
       · exact ihl hbl a h1 v hv
       · exact ihr hbr a h1 v hv
 
-/-- The byte-string types, kept abstract. `Slot` is a 16-byte root slot.
+/-- The byte-string types, kept abstract. `Slot` is a 16-byte root slot,
+`Blind` the per-address nonce.
 `SMsg` is the output of the signed-message hash. -/
 structure Ty where
   Dig : Type
+  Blind : Type
   Seed : Type
   Slot : Type
   Msg : Type
@@ -58,8 +63,9 @@ structure Ty where
   SfSig : Type
   SlSig : Type
 
-/-- A leaf script: the 48-byte key. -/
+/-- A leaf script: the blind, then the 48-byte key. -/
 structure Script (T : Ty) where
+  blind : T.Blind
   seed : T.Seed
   sl : T.Slot
   sf : T.Slot
@@ -116,7 +122,7 @@ def SignedSf (P : Prims T) (W : Idx → AddrData T) (fastLog : List (Idx × T.Ms
     μ = P.sigMsg (P.h.L s) m
 
 /-- Messages the signer signed with the stateless key (seed, root): one per
-fallback query, with the blind of the queried address bound in. -/
+fallback query, with the stateful-root slot of that leaf bound in. -/
 def SignedSl (P : Prims T) (W : Idx → AddrData T) (fbLog : List (Idx × T.Msg))
     (seed : T.Seed) (root bound : T.Slot) (μ : T.SMsg) : Prop :=
   ∃ i m, (i, m) ∈ fbLog ∧ (W i).fb.seed = seed ∧ (W i).fb.sl = root ∧
@@ -140,12 +146,12 @@ inductive Break (P : Prims T) (W : Idx → AddrData T)
       ¬ SignedSl P W fbLog (W i).fb.seed (W i).fb.sl (W i).fb.sf
           (P.sigMsg (P.h.L (W i).fb) m) →
       Break P W fastLog fbLog i m w
-  /-- A stateless signature that verifies against the blind of an option leaf. -/
+  /-- A stateless signature that verifies against the disabled slot of an option leaf. -/
   | slotSl (σ : T.SlSig) :
       w.sig = .sl σ → w.script ∈ (W i).options →
       P.slOk w.script.seed w.script.sl w.script.sf (P.sigMsg (P.h.L w.script) m) σ →
       Break P W fastLog fbLog i m w
-  /-- A stateful signature that recomputes to the blind of the fallback leaf. -/
+  /-- A stateful signature that recomputes to the disabled slot of the fallback leaf. -/
   | slotSf (σ : T.SfSig) :
       w.sig = .sf σ → w.script = (W i).fb →
       P.rootSf (W i).fb.seed (P.sigMsg (P.h.L (W i).fb) m) σ = some (W i).fb.sf →

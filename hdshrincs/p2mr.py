@@ -19,10 +19,15 @@ Rules follow BIP 360 draft v0.13.0:
 Tree for address i: branch(options_root, fallback_leaf). Option leaves sit at
 depth 1 + log2(K), the fallback leaf at depth 1.
 
-Option leaf:   0x30 || pk_seed || blind || anchor_root || OP_CHECKSHRINCS
-  The 48-byte push has the layout of a SHRINCS key pk_seed || sl_root ||
-  sf_root. The anchor root is in the stateful-root slot. The blind is in the
-  stateless-root slot, where it also hides the leaf (a per-address nonce).
+Option leaf:   <blind> OP_DROP <pk_seed || zeros(16) || anchor_root> OP_CHECKSHRINCS
+  68 bytes. The 48-byte push has the layout of a SHRINCS key pk_seed ||
+  sl_root || sf_root. The anchor root is in the stateful-root slot. The
+  stateless-root slot is the constant zeros(16), which is how the SHRINCS
+  draft disables a component. The blind is a per-address nonce that hides the
+  leaf. It is pushed and dropped, so it is in the leaf hash and nowhere else.
+  The blind must not sit in a root slot: the opcode accepts any signature
+  whose recomputed root equals the slot, and many leaves share a seed, so a
+  view-key holder would search against all their blinds at once.
 Fallback leaf: 0x20 || x || y || OP_CHECKHDPROOF
 
 `OP_CHECKSHRINCS` accepts either kind of SHRINCS signature for the key in the
@@ -41,16 +46,34 @@ LEAF_VERSION = 0xC0
 CONTROL_BYTE = LEAF_VERSION | 1
 OP_CHECKSHRINCS = 0xBB
 OP_CHECKHDPROOF = 0xBC
+OP_DROP = 0x75
+DISABLED = bytes(16)            # constant for an unused root slot
+KEY_SCRIPT_BYTES = 68
 MAX_PATH = 128
 SIGNED_TAG = "HdShrincs/p2mr/lab-v1"
 
 
 # ------------------------------------------------------------ scripts ---
 
-def option_script(pkseed, blind, root):
-    if len(pkseed) != 16 or len(blind) != 16 or len(root) != 16:
+def key_script(blind, pkseed, sl_root, sf_root):
+    """<blind> OP_DROP <pk_seed || sl_root || sf_root> OP_CHECKSHRINCS."""
+    if any(len(v) != 16 for v in (blind, pkseed, sl_root, sf_root)):
         raise ValueError("16-byte fields required")
-    return b"\x30" + pkseed + blind + root + bytes([OP_CHECKSHRINCS])
+    return (b"\x10" + blind + bytes([OP_DROP]) + b"\x30" + pkseed + sl_root
+            + sf_root + bytes([OP_CHECKSHRINCS]))
+
+
+def parse_key_script(script):
+    """(blind, pk_seed, sl_root, sf_root), or None for any other script."""
+    if (len(script) != KEY_SCRIPT_BYTES or script[0] != 0x10 or script[17] != OP_DROP
+            or script[18] != 0x30 or script[-1] != OP_CHECKSHRINCS):
+        return None
+    return script[1:17], script[19:35], script[35:51], script[51:67]
+
+
+def option_script(pkseed, blind, root):
+    """Stateful key only: the stateless-root slot is the constant."""
+    return key_script(blind, pkseed, DISABLED, root)
 
 
 def fallback_script(x, y):
@@ -171,8 +194,9 @@ def verify(script_pubkey, msg, stack):
         node = branch(node, control[k:k + 32])
     if not hmac.compare_digest(node, script_pubkey[2:]):
         return False
-    if len(script) == 50 and script[0] == 0x30 and script[-1] == OP_CHECKSHRINCS:
-        pkseed, sl_root, sf_root = script[1:17], script[17:33], script[33:49]
+    key = parse_key_script(script)
+    if key is not None:
+        _, pkseed, sl_root, sf_root = key
         signed = signed_msg(leaf, msg)
         if sig[:1] == stateless.INDICATOR:
             # A stateless signature also covers the stateful-root slot, as in

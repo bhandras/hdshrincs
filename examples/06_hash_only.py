@@ -39,11 +39,14 @@ def show_stack(stack, labels):
 
 def annotate(script):
     print(f"    leaf script {script.hex()}")
-    print(f"      {script[:1].hex()}  push 48")
-    print(f"      {script[1:17].hex()}  pk_seed of stateless key m")
-    print(f"      {script[17:33].hex()}  stateless root of key m")
-    print(f"      {script[33:49].hex()}  blind, in the stateful-root slot (nobody can sign for it)")
-    print(f"      {script[49:].hex()}  OP_CHECKSHRINCS (hypothetical)")
+    print(f"      {script[:1].hex()}  push 16")
+    print(f"      {script[1:17].hex()}  blind, a per-address nonce")
+    print(f"      {script[17:18].hex()}  OP_DROP")
+    print(f"      {script[18:19].hex()}  push 48")
+    print(f"      {script[19:35].hex()}  pk_seed of stateless key m")
+    print(f"      {script[35:51].hex()}  stateless root of key m")
+    print(f"      {script[51:67].hex()}  stateful-root slot, disabled with the constant")
+    print(f"      {script[67:].hex()}  OP_CHECKSHRINCS (hypothetical)")
 
 
 def pick_addresses(view):
@@ -101,13 +104,13 @@ def main():
     annotate(first[1])
     print(f"    control block: 0xc1 + 1 x 32 bytes (the option root)")
 
-    print("\nwhat an observer can link (compares the 32 key bytes script[1:33])")
+    print("\nwhat an observer can link (compares the 32 key bytes script[19:51])")
     for a, b in itertools.combinations(picked, 2):
-        same = spends[a][1][1:33] == spends[b][1][1:33]
+        same = spends[a][1][19:51] == spends[b][1][19:51]
         print(f"  addresses {a:>2} and {b:>2}: {'linked, same stateless key' if same else 'not linked'}")
     print("  a fast spend never shares a key with a fallback spend:")
-    print(f"    fast script key bytes {stack[1][1:33].hex()[:16]}... "
-          f"not in any fallback: {all(stack[1][1:33] != s[1][1:33] for s in spends.values())}")
+    print(f"    fast script key bytes {stack[1][19:51].hex()[:16]}... "
+          f"not in any fallback: {all(stack[1][19:51] != s[1][19:51] for s in spends.values())}")
 
     w256 = ho.Signer(SEED, n=16, k=8, depth=1, m=1, wots=pool.W256)
     fast256 = w256.spend(0, b"probe")

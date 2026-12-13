@@ -31,11 +31,14 @@ def show_stack(stack, labels):
 
 def annotate(script):
     print(f"    leaf script {script.hex()}")
-    print(f"      {script[:1].hex()}  push 48")
-    print(f"      {script[1:17].hex()}  pk_seed")
-    print(f"      {script[17:33].hex()}  blind (stateless-root slot)")
-    print(f"      {script[33:49].hex()}  anchor root (stateful-root slot)")
-    print(f"      {script[49:].hex()}  OP_CHECKSHRINCS (hypothetical)")
+    print(f"      {script[:1].hex()}  push 16")
+    print(f"      {script[1:17].hex()}  blind, a per-address nonce")
+    print(f"      {script[17:18].hex()}  OP_DROP")
+    print(f"      {script[18:19].hex()}  push 48")
+    print(f"      {script[19:35].hex()}  pk_seed")
+    print(f"      {script[35:51].hex()}  stateless-root slot, disabled with the constant")
+    print(f"      {script[51:67].hex()}  anchor root (stateful-root slot)")
+    print(f"      {script[67:].hex()}  OP_CHECKSHRINCS (hypothetical)")
 
 
 def main():

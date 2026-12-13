@@ -7,12 +7,13 @@ hypothetical.
 view key = K, chain code C, N anchor roots, M stateless roots: 37 + 16(N + M) bytes.
 address  = P2MR tree of K option leaves and one fallback leaf.
 
-Option leaf:    <pk_seed_a || blind || anchor_root> OP_CHECKSHRINCS    (as p2mr.py)
-Fallback leaf:  <pk_seed_m || stateless_root_m || blind> OP_CHECKSHRINCS
+Option leaf:    <blind> OP_DROP <pk_seed_a || zeros(16) || anchor_root> OP_CHECKSHRINCS    (as p2mr.py)
+Fallback leaf:  <blind> OP_DROP <pk_seed_m || stateless_root_m || zeros(16)> OP_CHECKSHRINCS
 
-The fallback leaf is a SHRINCS key whose stateful part is disabled: the blind
-sits in the stateful-root slot, and no one can produce a stateful signature
-that recomputes to it. Address i uses stateless key m = PRF(C, i) mod M.
+The fallback leaf is a SHRINCS key whose stateful part is disabled the way the
+draft suggests: the stateful-root slot is the constant zeros(16). The blind is
+a per-address nonce outside the key. Address i uses stateless key
+m = PRF(C, i) mod M.
 
 A fast spend is unchanged. A fallback spend is a 5,777-byte stateless
 signature and needs no signing state. It reveals pk_seed_m and the stateless
@@ -58,7 +59,7 @@ class View:
     def fallback_script(self, i):
         m = self.key_index(i)
         blind = prf(self.base.chain, b"slblind", u32(i))[:16]
-        return p2mr.option_script(self.key_seed(m), self.stateless[m], blind)
+        return p2mr.key_script(blind, self.key_seed(m), self.stateless[m], p2mr.DISABLED)
 
     def root(self, i):
         return p2mr.root(self.base, i, self.fallback_script(i))
@@ -97,8 +98,8 @@ class Signer:
         script = self.view.fallback_script(i)
         _, hashes, _, leaf, _ = p2mr._tree(self.view.base, i, script)
         key = self._keys[self.view.key_index(i)]
-        blind = script[33:49]
-        sig = key.sign(blind + p2mr.signed_msg(leaf, msg))
+        sf_slot = p2mr.parse_key_script(script)[3]
+        sig = key.sign(sf_slot + p2mr.signed_msg(leaf, msg))
         return [sig, script, p2mr._control([p2mr.merkle(hashes, 0)[0]])]
 
 

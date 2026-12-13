@@ -492,7 +492,7 @@ Accepted fallback witness $\Rightarrow$ proof for $(s_i,y_i)$ bound to $(D_i,m)$
 Wallet forgery $\Rightarrow$ fresh anchor signature or fresh proof & \lean{forgery\_reduces} & \texttt{Scheme.lean}\\
 $N+1$ addresses over $N$ anchors share one (pigeonhole) & \lean{shared\_anchor} & \texttt{Budget.lean}\\
 Projection identity for a fixed assignment (see text) & \lean{real\_factors}, \lean{ideal\_factors}, \lean{splitBij} & \texttt{Unlink.lean}\\
-Byte counts (548, 663, 4395, 733, 407, 477, 5866, proof-size fit) & \lean{fast\_k8}, \lean{proof\_fit}, \dots & \texttt{Sizes.lean}\\
+Byte counts (548, 663, 4395, 68, 751, 407, 495, 5884, proof-size fit) & \lean{fast\_k8}, \lean{proof\_fit}, \dots & \texttt{Sizes.lean}\\
 \bottomrule\end{tabular}}
 \caption{Machine-checked statements.}\label{tab:lean}
 \end{table}
@@ -551,7 +551,7 @@ uses $w=16$. The prototype also has $w=256$:
 Chains, target sum & 32, 240 & 16, 2{,}040\\
 Signature, first leaf & 548 & 292\\
 Normal spend, native & 663 & 407\\
-Normal spend, P2MR (serialized) & 733 & 477\\
+Normal spend, P2MR (serialized) & 751 & 495\\
 Chain calls to verify & 240 & 2{,}040\\
 Expected grinding trials to sign & 65.7 & 748.0\\\bottomrule
 \end{tabular}\end{center}
@@ -560,7 +560,7 @@ Sizes and chain calls are measured; the trial counts are exact counts of digit v
 target sum (300 signatures averaged 735). Verification hashes 8.5 times as much. If a chain step
 is one SHA-256 compression, at the 118~ns we measured for a short input on a laptop, one $w=256$
 spend costs about 0.24~ms of chain hashing and a block of one million vbytes filled with such
-P2MR inputs (about 6{,}240) about 1.5~s on one core. That is an estimate under that assumption; the
+P2MR inputs (about 6{,}070) about 1.5~s on one core. That is an estimate under that assumption; the
 prototype uses two compressions per step. The two sets use separate hash domains and the verifier
 reads the set from the first signature byte. Theorem~\ref{thm:uf} holds for either set with
 $\Adv^{\mathrm{sig}}$ of that set; we did no parameter-specific analysis of $w=256$, and it is not
@@ -580,11 +580,12 @@ is the root of a script tree with no internal key. The prototype has this encodi
 (\texttt{hdshrincs/p2mr.py}). It assumes two opcodes that do not exist.
 
 \paragraph{Leaves.} An option leaf is the script
-$\langle \mathit{pkseed}_a \,\|\, b_{i,j} \,\|\, T_a\rangle\ \texttt{OP\_CHECKSHRINCS}$, 50 bytes. The
-48-byte push has the layout of a SHRINCS public key. The anchor root sits in the stateful-root slot.
-The blind sits in the stateless-root slot, so the leaf needs no separate nonce, and nobody can sign
-statelessly for it because no one knows a key with that root. The opcode is then a plain SHRINCS
-signature check with no knowledge of this scheme. The fallback leaf is
+$\langle b_{i,j}\rangle\ \texttt{OP\_DROP}\ \langle \mathit{pkseed}_a \,\|\, 0^{16} \,\|\, T_a\rangle\ \texttt{OP\_CHECKSHRINCS}$,
+68 bytes. The 48-byte push has the layout of a SHRINCS public key. The anchor root sits in the
+stateful-root slot. The stateless-root slot is the constant $0^{16}$, which is how the SHRINCS draft
+disables a component. The blind is pushed and dropped: it is in the leaf hash and used for nothing
+else. Remark~\ref{rem:slot} gives the reason it is not in a root slot. The opcode is then a plain
+SHRINCS signature check with no knowledge of this scheme. The fallback leaf is
 $\langle x_i \| y_i\rangle\ \texttt{OP\_CHECKHDPROOF}$, 34 bytes, with
 $x_i=\PRF(C,\texttt{p2mr-x},i)$ and $y_i=\F(x_i,R)$. The option leaves form a balanced subtree and
 the fallback leaf is its sibling. Leaf and branch hashes are those of BIP341, 32 bytes, with sorted
@@ -595,14 +596,14 @@ block. Measured, serialized with length prefixes:
 
 \begin{center}\begin{tabular}{@{}lrr@{}}\toprule
  & Native & P2MR\\\midrule
-Fast, $K=8$, first signature & 667 & 733\\
-Fast, after one fee bump & 683 & 749\\
+Fast, $K=8$, first signature & 667 & 751\\
+Fast, after one fee bump & 683 & 767\\
 Fallback & 4{,}399 & 4{,}419\\\bottomrule
 \end{tabular}\end{center}
 
-The fast path costs 66 bytes more: 64 because the four siblings are 32 bytes and not 16, and 2 for
-length prefixes. Pushing the anchor root costs nothing net, because the native format carries a
-16-byte salt that P2MR does not need. Per input that is 224.25 vB against 207.75.
+The fast path costs 84 bytes more: 64 because the four siblings are 32 bytes and not 16, 2 for
+length prefixes, and 18 for the leaf script, which pushes and drops the blind. Per input that is
+228.75 vB against 207.75.
 
 \paragraph{What carries over.} Tree binding for this form is mechanised
 (\lean{script\_binding}, \texttt{P2mr.lean}): for an unbalanced tree with sorted branches, a script
@@ -617,12 +618,13 @@ is an expectation, not a proof.
 \paragraph{Hash-only fallback.} The fallback leaf can be a SHRINCS key too; the prototype has
 this variant in \texttt{hashonly.py}. The wallet holds $M$ stateless keys with roots $S_1,\dots,S_M$ in
 the view key. Address $i$ uses key $m_i=\PRF(C,\texttt{slpick},i) \bmod M$ and its fallback leaf is
-\[\langle \mathit{pkseed}'_{m_i} \,\|\, S_{m_i} \,\|\, b'_i\rangle\ \ \texttt{OP\_CHECKSHRINCS},\]
-the mirror image of an option leaf: a per-address blind $b'_i$ sits in the stateful-root slot, so the stateful
-part is disabled and the leaf is hidden. The opcode accepts either kind of signature for the key in
+\[\langle b'_i\rangle\ \texttt{OP\_DROP}\ \langle \mathit{pkseed}'_{m_i} \,\|\, S_{m_i} \,\|\, 0^{16}\rangle\ \ \texttt{OP\_CHECKSHRINCS},\]
+68 bytes, the mirror image of an option leaf: the stateful-root slot is the constant $0^{16}$, so the
+stateful part is disabled, and a per-address blind $b'_i$ is pushed and dropped, which hides the
+leaf. Remark~\ref{rem:slot} gives the reason the blind is not in the slot. The opcode accepts either kind of signature for the key in
 the leaf, as the draft's verifier does, so no second opcode is needed and neither is the proof,
 AES or relation~\eqref{eq:rel}. A fallback spend is a 5{,}777-byte stateless signature and a
-5{,}866-byte witness, against 4{,}419 with the proof. The view key is $37+16(N+M)$ bytes. The
+5{,}884-byte witness, against 4{,}419 with the proof. The view key is $37+16(N+M)$ bytes. The
 prototype implements the stateless signature with the draft's parameters ($k=10$, $a=13$, $d=5$,
 $h'=9$) and simplified hash framing; it is not the reference code.
 
@@ -650,22 +652,25 @@ all independent and uniform. Anchor $a$ has seed $\mathit{pkseed}_a=\PRF(C,\text
 root $T_a$. Stateless key $k$ has seed $p'_k=\PRF(C,\texttt{slseed},k)$ and root $S_k$. The view key
 is $\V=(K,C,T_1,\dots,T_N,S_1,\dots,S_M)$. For address $i$, the PRF under $C$ gives $K$ distinct
 anchor indices $a_{i,0},\dots,a_{i,K-1}$, blinds $b_{i,j}$ and $b'_i$ of 16 bytes, and a key index
-$k_i\in\{1,\dots,M\}$. The leaf scripts are
+$k_i\in\{1,\dots,M\}$. A leaf script is a blind followed by a key $(p,u,t)$: a seed, a
+stateless-root slot and a stateful-root slot. The leaf scripts are
 \[
- o_{i,j}=(\mathit{pkseed}_{a_{i,j}},\ b_{i,j},\ T_{a_{i,j}}),\qquad
- f_i=(p'_{k_i},\ S_{k_i},\ b'_i),
+ o_{i,j}=\big(b_{i,j};\ \mathit{pkseed}_{a_{i,j}},\ 0^{16},\ T_{a_{i,j}}\big),\qquad
+ f_i=\big(b'_i;\ p'_{k_i},\ S_{k_i},\ 0^{16}\big),
 \]
 and $D_i=\mathsf{B}(\rho_i,\mathsf{L}(f_i))$ with $\rho_i$ the root of the balanced
-$\mathsf{B}$-tree over $\mathsf{L}(o_{i,0}),\dots,\mathsf{L}(o_{i,K-1})$.
+$\mathsf{B}$-tree over $\mathsf{L}(o_{i,0}),\dots,\mathsf{L}(o_{i,K-1})$. The unused slot of a key
+is the constant $0^{16}$, which is how the SHRINCS draft disables a component. The blind is hashed
+into the leaf and has no other role.
 A fast spend of $(i,m)$ chooses an anchor $a_{i,j}$ by Rule A and outputs
 $(\sigma,o_{i,j},\mathit{path})$ with $\sigma$ an anchor signature on
 $\mu=\mathsf{S}(\mathsf{L}(o_{i,j}),m)$. A fallback spend outputs $(\sigma,f_i,\mathit{path})$ with
-$\sigma$ a stateless signature under key $k_i$ on $b'_i\,\|\,\mathsf{S}(\mathsf{L}(f_i),m)$.
-$\mathsf{Verify}(D,m,(\sigma,s,\mathit{path}))$ parses $s=(p,u,t)$, folds $\mathsf{L}(s)$ along the
-path with $\mathsf{B}$ and compares the result with $D$, sets $\mu=\mathsf{S}(\mathsf{L}(s),m)$, and
-then accepts iff $\mathsf{SLVerify}(p,u,\,t\|\mu,\,\sigma)=1$ when $\sigma$ is a stateless
+$\sigma$ a stateless signature under key $k_i$ on $0^{16}\,\|\,\mathsf{S}(\mathsf{L}(f_i),m)$.
+$\mathsf{Verify}(D,m,(\sigma,s,\mathit{path}))$ parses $s=(b;p,u,t)$, folds $\mathsf{L}(s)$ along
+the path with $\mathsf{B}$ and compares the result with $D$, sets $\mu=\mathsf{S}(\mathsf{L}(s),m)$,
+and then accepts iff $\mathsf{SLVerify}(p,u,\,t\|\mu,\,\sigma)=1$ when $\sigma$ is a stateless
 signature, and iff $\Root(p,\mu,\sigma)=t$ otherwise. The verifier does not know which leaves are
-options.
+options and does not look at the blind.
 
 \begin{assumption}[Stateless signature]\label{as:sl} Keys are generated as in the scheme: $C$ is
 uniform, $p'_k=\PRF(C,\texttt{slseed},k)$, and the $M$ stateless secrets are independent and
@@ -674,40 +679,32 @@ is hard to output $(k,X^\ast,\sigma^\ast)$ with $\mathsf{SLVerify}(p'_k,S_k,X^\a
 and $X^\ast$ never signed under key $k$. Advantage $\Adv^{\mathrm{sl}}$.
 \end{assumption}
 \begin{assumption}[Disabled slots]\label{as:slot} Generate a wallet as in the scheme and give the
-adversary $\V$ and every secret key. It is hard to output $(i,j,X,\sigma)$ with
-$\mathsf{SLVerify}(\mathit{pkseed}_{a_{i,j}},b_{i,j},X,\sigma)=1$, or $(i,\mu,\sigma)$ with
-$\Root(p'_{k_i},\mu,\sigma)=b'_i$. Advantage $\Adv^{\mathrm{slot}}$.
+adversary $\V$ and every secret key. It is hard to output $(a,X,\sigma)$ with
+$\mathsf{SLVerify}(\mathit{pkseed}_{a},0^{16},X,\sigma)=1$, or $(k,\mu,\sigma)$ with
+$\Root(p'_{k},\mu,\sigma)=0^{16}$. Advantage $\Adv^{\mathrm{slot}}$.
 \end{assumption}
 
-\begin{remark}[The slot term is a multi-target term]\label{rem:slot}
-Both verifiers end by comparing the slot with an output of $\Hs$ that is keyed with the seed.
-\emph{Upper bound.} Model $\PRF(C,\cdot)$ as a random oracle independent of $\Hs$, as in
-Remark~\ref{rem:f}; PRF security alone does not give this, because the adversary holds $C$. The
-blinds are then fixed independently of $\Hs$, and a query under one seed can only hit the blinds of
-the leaves that carry that seed. Let $\lambda$ be the largest number of leaf scripts of the wallet
-that carry the same seed value. Then $\Adv^{\mathrm{slot}}\le\lambda\,q_H/2^{128}$. If the $N+M$
-seeds are distinct (they are except with probability $(N+M)^2/2^{129}$) an address has at most one
-leaf per seed and $\lambda\le I$. On average a stateless seed is carried by $I/M$ leaves and an
-anchor seed by $IK/N$.
+\begin{remark}[Why the blind is not in a root slot]\label{rem:slot}
+Both verifiers end by comparing the slot with an output of $\Hs$. With the constant in the slot,
+a win needs a query to $\Hs$ that returns $0^{16}$, so
+$\Adv^{\mathrm{slot}}\le q_H/2^{128}$ when $\Hs$ is a random oracle. The bound does not depend on
+the number of addresses, anchors or keys.
 
-\emph{Matching strategy.} The bound is met. For a fallback leaf: build a stateful key under the
-honest seed $p'_k$, keep its first one-time key, and vary the node that is hashed with it to give
-the root. Each new value gives a new root at the cost of one hash, and the root does not depend on
-the message (checked on the prototype's verifier). When the root equals the blind $b'_i$ of any address with $k_i=k$, sign that
-address's $\mu$ with a kept one-time key. For an option leaf: do the same with the top tree of a
-stateless key under $\mathit{pkseed}_a$; after a match, vary the signature randomiser until the
-message hash selects a leaf in the kept half, about two tries. Both searches have as many targets
-as there are blinds under that seed, so the work is about $2^{128}/\lambda$ hashes. The view key
-gives the blinds of unopened leaves. Without it only the blinds of opened leaves are known.
-
-\emph{Size.} The loss is $\log_2\lambda$ bits. For the whole index space, $I=2^{32}$ and $M=64$,
-that is about 26 bits. What matters in practice is the number of funded addresses under one seed:
-about 10 bits for $2^{16}$ funded addresses and $M=64$. The loss comes from putting the blind into
-a root slot. A leaf of the form $\langle\mathit{blind}\rangle\ \texttt{OP\_DROP}\ \langle\mathit{seed}
-\,\|\,\mathit{root}\,\|\,0^{16}\rangle\ \texttt{OP\_CHECKSHRINCS}$ sets the unused slot to a
-constant, as the draft suggests. Then there is one target per seed whatever $\lambda$ is, and the
-blind is still committed by the leaf hash. It costs 18 bytes per spend. The same remark applies to
-the option leaves of the proof mode in Section~\ref{sec:p2mr}. The prototype does not do this.
+An earlier version of this encoding put the blind into the unused slot and had no separate blind:
+$o_{i,j}=(\mathit{pkseed}_a,b_{i,j},T_a)$ and $f_i=(p'_k,S_k,b'_i)$, 18 bytes shorter. That loses
+security against a holder of the view key. Many leaves carry the same seed, each with its own
+blind, and all hashes of the signature schemes are keyed with the seed only. For a fallback leaf:
+build a stateful key under the honest seed $p'_k$, keep its first one-time key, and vary the node
+that is hashed with it to give the root. Each new value gives a new root at the cost of one hash,
+and the root does not depend on the message (checked on the prototype's verifier). When the root
+equals the blind $b'_i$ of any address with $k_i=k$, sign that address's $\mu$ with the kept key.
+For an option leaf: do the same with the top tree of a stateless key under $\mathit{pkseed}_a$;
+after a match, vary the signature randomiser until the message hash selects a leaf in the kept
+half. With $\lambda$ leaves under one seed the work is about $2^{128}/\lambda$ hashes: on average
+$\lambda$ is $I/M$ for a stateless seed and $IK/N$ for an anchor seed, so 26 bits are lost for
+$I=2^{32}$, $M=64$, and about 10 bits for $2^{16}$ funded addresses. With the constant there is one
+target per seed. The prototype uses the constant. The proof mode of Section~\ref{sec:p2mr} uses
+the same option leaves.
 \end{remark}
 
 \begin{theorem}[W-UF, hash-only mode]\label{thm:uf-ho}
@@ -726,8 +723,8 @@ adversary $\mathcal{A}$ there are adversaries with similar running time such tha
 \emph{Key event.} Let $E_C$ be the event, over the key generation, that two of the $I(K+1)$ leaf
 scripts of the wallet are equal. A distinguisher that has oracle access to $\PRF(C,\cdot)$ and
 generates the anchors and stateless keys itself can test $E_C$ with $q_{gen}$ evaluations. Under a
-random function two equal scripts need two equal 16-byte outputs: equal blinds for two option
-scripts or two fallback scripts, equal seeds for an option script and a fallback script. So
+random function two equal scripts need equal blinds, which are 16-byte outputs on different
+inputs. So
 $\Pr[E_C]\le\Adv^{\mathrm{prf}}_{q_{gen}}+(I(K+1))^2/2^{129}$.
 
 \emph{Hash event.} Call \textsf{Bad} the event that two distinct queried inputs, by the adversary
@@ -753,12 +750,12 @@ cases:
 \begin{enumerate}[nosep,label=(\alph*)]
 \item $s^\ast=o_{i^\ast,j}$, $\Root(\mathit{pkseed}_t,\mu^\ast,\sigma^\ast)=T_t$ for
 $t=a_{i^\ast,j}$, and the signer signed $\mu^\ast$ under no anchor with that seed and root;
-\item $s^\ast=f_{i^\ast}$, $\mathsf{SLVerify}(p'_k,S_k,\,b'_{i^\ast}\|\mu^\ast,\sigma^\ast)=1$ for
-$k=k_{i^\ast}$, and the signer signed $b'_{i^\ast}\|\mu^\ast$ under no key with that seed and root;
+\item $s^\ast=f_{i^\ast}$, $\mathsf{SLVerify}(p'_k,S_k,\,0^{16}\|\mu^\ast,\sigma^\ast)=1$ for
+$k=k_{i^\ast}$, and the signer signed $0^{16}\|\mu^\ast$ under no key with that seed and root;
 \item $s^\ast=o_{i^\ast,j}$ and $\sigma^\ast$ is a stateless signature that verifies against the
-blind $b_{i^\ast,j}$;
+disabled slot: $\mathsf{SLVerify}(\mathit{pkseed}_t,0^{16},T_t\|\mu^\ast,\sigma^\ast)=1$;
 \item $s^\ast=f_{i^\ast}$ and $\sigma^\ast$ is an anchor signature with
-$\Root(p'_{k},\mu^\ast,\sigma^\ast)=b'_{i^\ast}$.
+$\Root(p'_{k},\mu^\ast,\sigma^\ast)=0^{16}$.
 \end{enumerate}
 Why (a) and (b) are fresh: if the signer had signed $\mu^\ast$, it was as
 $\mathsf{S}(\mathsf{L}(s),m)$ for a recorded $(i,m)$ and a script $s$ of address $i$. By \lean{hsm}
@@ -770,21 +767,21 @@ Assumption~\ref{as:sig}, generates the stateless keys itself, answers fast queri
 (at most $d+1$ per anchor) and outputs $(t,\mu^\ast,\sigma^\ast)$.
 \emph{Case (b).} A reduction receives $C$, the roots $S_k$ and a signing oracle from the game of
 Assumption~\ref{as:sl}, generates the anchors itself and outputs
-$(k,\,b'_{i^\ast}\|\mu^\ast,\sigma^\ast)$. It answers fallback queries with the oracle, which is
+$(k,\,0^{16}\|\mu^\ast,\sigma^\ast)$. It answers fallback queries with the oracle, which is
 where the limit of $2^{40}$ per key is used. The messages signed under key $k$ are
-$b'_i\|\mathsf{S}(\mathsf{L}(f_i),m)$ for fallback queries $(i,m)$ with $k_i=k$. Both parts have
-fixed length. If the output were one of them, then $f_i$ has the seed, root and blind of
-$f_{i^\ast}$ and $\mu^\ast=\mathsf{S}(\mathsf{L}(f_i),m)$, which case (b) excludes.
+$0^{16}\|\mathsf{S}(\mathsf{L}(f_i),m)$ for fallback queries $(i,m)$ with $k_i=k$. If the output
+were one of them, then $f_i$ has the seed and root of $f_{i^\ast}$ and
+$\mu^\ast=\mathsf{S}(\mathsf{L}(f_i),m)$, which case (b) excludes.
 \emph{Cases (c) and (d).} A reduction that generates the whole wallet itself outputs
-$(i^\ast,j,\,T_{a_{i^\ast,j}}\|\mu^\ast,\sigma^\ast)$ in case (c) and
-$(i^\ast,\mu^\ast,\sigma^\ast)$ in case (d), and wins the game of Assumption~\ref{as:slot}.
+$(a_{i^\ast,j},\,T_{a_{i^\ast,j}}\|\mu^\ast,\sigma^\ast)$ in case (c) and
+$(k_{i^\ast},\mu^\ast,\sigma^\ast)$ in case (d), and wins the game of Assumption~\ref{as:slot}.
 \end{proof}
 
 \begin{definition}[W-UNL up to stateless keys]\label{def:unl-ho}
 As Definition~\ref{def:unl}, with this ideal game. $M$ stateless key pairs with independent uniform
 seeds and secrets are generated once. Every index $i$ has its own independently generated wallet
 $W_i$ and an independent uniform $k_i\in\{1,\dots,M\}$. The fallback leaf of $W_i$ is
-$(p'_{k_i},S_{k_i},b'_i)$ with a blind of its own, and its fallback spends are signed with the
+$(b'_i;\,p'_{k_i},S_{k_i},0^{16})$ with a blind of its own, and its fallback spends are signed with the
 shared key $k_i$. Fast queries go through the scheduler as before.
 \end{definition}
 The ideal game keeps one thing in common between addresses: the stateless key, from the first
@@ -812,9 +809,8 @@ prototype also derives the anchor secrets and the stateless secrets from the wal
 more PRF keys; replace those too. That is at most three keys in the real game and two per wallet in
 the ideal game, whose shared stateless keys are uniform by definition.
 \item[H2.] Let $n=q_a(K+1)$ be the number of leaves of the queried addresses. Call a pair of leaves
-\emph{bad} if they are in one address and have equal seeds, or in two addresses, of the same type
-(two options or two fallbacks), with equal blinds, or in two addresses, of different types, with
-equal seeds. Anchor indices within an address are distinct and the two seed families are derived
+\emph{bad} if they are in one address and have equal seeds, or in two addresses and have equal
+blinds. Anchor indices within an address are distinct and the two seed families are derived
 separately, so each pair is bad with probability $2^{-128}$, and some pair is bad with probability
 at most $\binom{n}{2}/2^{128}$. With no bad pair all scripts are distinct and an address has at
 most one leaf per seed value.
@@ -841,7 +837,7 @@ two the length of the path shows the depth of the leaf, which is a function of i
 the position has the same uniform law in both games by Lemma~\ref{lem:pos}. Later fast spends of
 $i$ show the same script and path and continue that anchor's signing state. A fallback spend of
 address $i$ shows the seed and root of stateless key $k_i$, the blind $b'_i$, the digest $\rho_i$
-and a signature under key $k_i$ on $b'_i\|\mathsf{S}(\mathsf{L}(f_i),m)$. The digest
+and a signature under key $k_i$ on $0^{16}\|\mathsf{S}(\mathsf{L}(f_i),m)$. The digest
 $\mathsf{L}(f_i)$ shown by a fast spend and the $\rho_i$ shown by a fallback spend belong to the
 same tree in both games, in either order. Hence the transcripts are identically distributed.
 \end{proof}
@@ -864,9 +860,7 @@ SLH-DSA key as the fallback: 5.8~KB and linkable once its pool is spent.
 relation at about 616 more proof bytes.
 \item \textbf{Hash-only mode.} Theorems~\ref{thm:uf-ho} and~\ref{thm:unl-ho} are paper proofs with
 a Lean case split, refereed once (Section~\ref{sec:method}). Unlinkability holds up to the
-stateless key by design. A holder of the view key gains $\log_2\lambda$ bits against the blind
-slots (Remark~\ref{rem:slot}); the prototype does not use the constant-slot leaf that removes
-this. The signed-message hash is 32 bytes, so the collision term is at the 128-bit level.
+stateless key by design. The signed-message hash is 32 bytes, so the collision term is at the 128-bit level.
 \item \textbf{Anchor parameters.} The $w=256$ set is a size experiment. Its verification cost and
 its concrete security were not analysed here beyond the counts in Section~\ref{sec:eval}.
 \item \textbf{Anchor scheme.} We assume Assumption~\ref{as:sig}. The message hash is keyed with
@@ -906,8 +900,10 @@ hash term of Theorem~\ref{thm:uf-ho} missed a collision on the signed-message ha
 signing limit of the stateless key was not a hypothesis, two false steps in the proof of
 Theorem~\ref{thm:unl-ho} (seed collisions, and equality of scripts of different types), and that
 the Lean conclusion was not tied to the submitted witness. This version contains the repairs; they
-were not refereed again. The matching strategy in Remark~\ref{rem:slot} follows the referee's
-description and was checked on the prototype for the stateful verifier only. Its prompts and answers are in \texttt{docs/research/codex/}.
+were not refereed again. The referee saw the earlier leaf, with the blind in the unused root
+slot. The move to a constant slot (Remark~\ref{rem:slot}) and the changes it made to the
+statements and proofs came after that pass. The search described in Remark~\ref{rem:slot} follows
+the referee's description and was checked on the prototype for the stateful verifier only. Its prompts and answers are in \texttt{docs/research/codex/}.
 Nothing here has had human cryptographic review.
 
 \begin{thebibliography}{9}

@@ -475,3 +475,55 @@ depends on the free node and not on the message (2 messages x 2 node values gave
 Not checked: the stateless half of the matching strategy (argued, not run). The repaired proofs
 were not refereed again. The referee's own alternative derivations were read, not re-derived line
 by line.
+
+## 2026-12-13: blind moved out of the root slots
+
+Fixes the multi-target search found in the entry above. Source: `hdshrincs/p2mr.py`
+(`key_script`, `parse_key_script`), `hdshrincs/hashonly.py`.
+
+Before: the blind sat in the unused root slot of the 48-byte key.
+Now: `<blind> OP_DROP <pk_seed || sl_root || sf_root> OP_CHECKSHRINCS`, 68 bytes, with the unused
+slot set to `zeros(16)`.
+
+- Option leaf: `sl_root = zeros(16)`, `sf_root` = anchor root.
+- Hash-only fallback leaf: `sl_root` = stateless root, `sf_root = zeros(16)`.
+- The blind is in the leaf hash and used for nothing else.
+- The stateless signature signs `zeros(16) || signed_msg`. The verifier is unchanged: it prepends
+  whatever is in the stateful-root slot.
+
+Why it works: both verifiers compare a recomputed root with the slot. The slot is now the same
+constant in every leaf, so a self-made key has one target per seed, not one per leaf.
+`Adv_slot <= q_H / 2^128`, with no factor for addresses, anchors or keys.
+
+Cost, measured:
+
+| | Before | After |
+|---|---:|---:|
+| Key leaf script | 50 | 68 |
+| P2MR fast, K = 8 | 733 | 751 |
+| P2MR fast after one fee bump | 749 | 767 |
+| P2MR fast, w = 256 | 477 | 495 |
+| P2MR hash-only fallback | 5,866 | 5,884 |
+| P2MR proof fallback | 4,419 | 4,419 |
+
+Alternatives not taken:
+
+- Per-address seeds. Would also give one target per seed, but the seed is what lets an anchor be
+  shared by the addresses that picked it.
+- A 32-byte blind in the pushed item. Would lower the script-collision term of the W-UF bound
+  (`(I(K+1))^2 / 2^129`, about 2^-59 for the full 2^32 index space). Costs 16 more bytes. Not done.
+
+Other changes that follow:
+
+- P2MR addresses from before this change are not valid any more. The signed-message tag is still
+  `HdShrincs/p2mr/lab-v1`. The leaf hash differs, so old and new signatures cannot be confused.
+- Two tests compared 16-byte windows of witnesses and now cut out the public constant first.
+- Paper: scheme description, the slot assumption and remark, cases (b) to (d) and hybrid H2 of the
+  hash-only theorems. These edits came after the referee pass.
+- Lean: `Script` has a `blind` field, `Sizes.lean` has `keyScript = 68`.
+
+Checked: 24 / 8 / 18 / 13 tests, all six examples, `lake build`. New tests:
+`test_option_leaf_slots`, `test_old_leaf_shape_is_rejected` (P2MR), `test_fallback_leaf_slots`,
+`test_self_made_key_does_not_fit_a_slot` (hash-only).
+Not checked: nobody has refereed the changed proofs. The stateless half of the search on the old
+leaf was argued, not run.
