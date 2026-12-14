@@ -197,6 +197,15 @@ def _fallback_context(leaf, txc):
     return TAG + b"p2mr-fallback/" + leaf + btc.tapscript_sighash(txc, btc.SIGHASH_DEFAULT, leaf)
 
 
+def _checked_option_root(txc, hashes, fb_hash):
+    """Match the full address tree to the input before reserving a leaf or signing."""
+    option_root = merkle(hashes, 0)[0]
+    expected = btc.script_pubkey(branch(option_root, fb_hash))
+    if txc.spent[txc.index].script_pubkey != expected:
+        raise ValueError("address does not match the spent output")
+    return option_root
+
+
 def spend(signer, i, txc, anchor=None, fb=None, hash_type=btc.SIGHASH_ALL):
     """Fast path. Returns the witness stack [signature, script, control] for
     input txc.index of txc.tx. Uses the signer's allocation rule and records
@@ -205,6 +214,7 @@ def spend(signer, i, txc, anchor=None, fb=None, hash_type=btc.SIGHASH_ALL):
         raise ValueError("CHECKSIGMUX requires an explicit, valid hash_type")
     btc.sig_msg(txc, hash_type, 1)          # fail before taking an anchor
     options, hashes, _, fb_hash, _ = _tree(signer.view, i, fb)
+    _checked_option_root(txc, hashes, fb_hash)
     flag = flag_of(signer.view)
     j, _, sig = signer._sign_fast(i, anchor,
                                   lambda j: key_sighash(txc, hashes[j], flag, hash_type))
@@ -216,10 +226,11 @@ def spend_fallback(signer, i, txc):
     """Stateless path. Returns [proof, script, control]."""
     if pool.zk is None:
         raise RuntimeError("run ./build.sh first")
-    options, hashes, fb, fb_hash, _ = _tree(signer.view, i)
+    _, hashes, fb, fb_hash, _ = _tree(signer.view, i)
+    option_root = _checked_option_root(txc, hashes, fb_hash)
     x, y = _fallback_xy(signer.view, i)
     proof = pool.zk.prove([(x, y)], signer._authority, _fallback_context(fb_hash, txc))
-    return [proof, fb, _control(TAPSCRIPT_LEAF, [merkle(hashes, 0)[0]])]
+    return [proof, fb, _control(TAPSCRIPT_LEAF, [option_root])]
 
 
 # ------------------------------------------------------------- verifier ---

@@ -542,6 +542,10 @@ w = 256 set the first-use signature is 292 bytes and the P2MR fast witness is 49
 
 ### Spending
 
+For both P2MR variants the signer checks that address `i` matches the scriptPubKey
+of `txc.spent[txc.index]`. A mismatch raises `ValueError` before the signer reserves
+a leaf, signs a message or generates a fallback proof.
+
 - Fast: `spend(signer, i, txc, anchor=None, hash_type=SIGHASH_ALL)`. An invalid `hash_type`, or
   `SIGHASH_SINGLE` without a matching output, raises `ValueError` before any anchor is taken. Then
   `signer._sign_fast` picks the anchor (same rule as `Signer.spend`, section 9), records its next

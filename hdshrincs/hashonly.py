@@ -103,11 +103,11 @@ class Signer:
         """Fallback, [signature, script, control]. Needs no signing state."""
         script = self.view.fallback_script(i)
         _, hashes, _, leaf, _ = p2mr._tree(self.view.base, i, script)
+        option_root = p2mr._checked_option_root(txc, hashes, leaf)
         key = self._keys[self.view.key_index(i)]
         signed = p2mr.key_sighash(txc, leaf, p2mr.FLAG_SHRINCS, hash_type)
         sig = key.sign(signed)                          # covers zeros(16) || message
-        return [sig + bytes([hash_type]), script,
-                p2mr._control(p2mr.MUX_LEAF, [p2mr.merkle(hashes, 0)[0]])]
+        return [sig + bytes([hash_type]), script, p2mr._control(p2mr.MUX_LEAF, [option_root])]
 
 
 verify = p2mr.verify

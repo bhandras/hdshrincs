@@ -360,6 +360,8 @@ class Fallback(unittest.TestCase):
     def test_fallback_rejections(self):
         s = pool.Signer(SEED, account=8, create=True)
         spk, c = p2mr.script_pubkey(s.view, 2), txc(s.view, 2)
+        with self.assertRaisesRegex(ValueError, "spent output"):
+            p2mr.spend_fallback(s, 3, c)
         proof, script, control = p2mr.spend_fallback(s, 2, c)
         self.assertFalse(p2mr.verify(spk, txc(s.view, 2, b"other"), [proof, script, control]))
         self.assertFalse(p2mr.verify(p2mr.script_pubkey(s.view, 3), txc(s.view, 3),

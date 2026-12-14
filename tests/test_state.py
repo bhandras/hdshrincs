@@ -140,6 +140,32 @@ class Persistence(unittest.TestCase):
                 txc = p2mr_txc(spk, bytes([q]))
                 self.assertTrue(ho.verify(spk, txc, again.spend(0, txc)))
 
+    def test_wrong_address_preserves_proof_wallet_state(self):
+        store = state.FileStore(self.path)
+        cold = signer(store, create=True)
+        txc = p2mr_txc(p2mr.script_pubkey(cold.view, 1))
+        before = store.load()
+        with self.assertRaisesRegex(ValueError, "spent output"):
+            p2mr.spend(cold, 0, txc)
+        self.assertEqual(store.load(), before)
+        again = signer(store)
+        self.assertIsNone(again.anchor_of(0))
+        stack = p2mr.spend(again, 1, txc)
+        self.assertTrue(p2mr.verify(txc.spent[0].script_pubkey, txc, stack))
+
+    def test_wrong_address_preserves_hashonly_wallet_state(self):
+        store = state.FileStore(self.path)
+        cold = ho.Signer(SEED, **PARAMS, m=1, store=store, create=True)
+        txc = p2mr_txc(cold.view.script_pubkey(1))
+        before = store.load()
+        with self.assertRaisesRegex(ValueError, "spent output"):
+            cold.spend(0, txc)
+        self.assertEqual(store.load(), before)
+        again = ho.Signer(SEED, **PARAMS, m=1, store=store)
+        self.assertIsNone(again.pool.anchor_of(0))
+        stack = again.spend(1, txc)
+        self.assertTrue(ho.verify(txc.spent[0].script_pubkey, txc, stack))
+
     def test_hashonly_signer_passes_the_store(self):
         store = state.MemoryStore()
         cold = ho.Signer(SEED, n=8, k=8, depth=1, m=1, store=store, create=True)
