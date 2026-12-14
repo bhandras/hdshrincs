@@ -1,26 +1,67 @@
 # Watch-only address derivation for SHRINCS
 
-With [BIP32](https://bips.dev/32/), a watch-only wallet needs just an
-extended public key (xpub) to generate fresh receiving addresses. It can
-derive a new public key for each address while the signer stays offline.
+With [BIP32](https://bips.dev/32/), a watch-only wallet can generate fresh
+receiving addresses while the signer stays offline. For each non-hardened
+child key, the wallet computes an elliptic-curve point from the extended
+public key (xpub) and the child index. Adding that point to the parent
+public key gives the child public key.
 
-[SHRINCS](https://github.com/bitcoin/bips/blob/7bfbd444c4dd8b3899413509b4c0fec5a5c3a1de/bip-XXXX.md),
-a proposed hash-based signature scheme for Bitcoin, has no equivalent
-to BIP32's public key derivation. One way around that is to have the
-signer generate a batch of addresses in advance. Once the list runs out,
-the wallet has to ask for more.
+A sufficiently powerful quantum computer could [recover the private
+key](https://bips.dev/360/) from a public key on Bitcoin's elliptic curve. [SHRINCS](https://github.com/bitcoin/bips/blob/7bfbd444c4dd8b3899413509b4c0fec5a5c3a1de/bip-XXXX.md)
+is a proposed Bitcoin signature scheme that uses hashes to resist that
+attack.
 
-With HD-SHRINCS, the signer gives the wallet a fixed pool of public keys.
-The wallet can then create addresses on its own by committing to several
-of those keys at a time. The signer can wait until the coins are spent
-to choose which key to use.
+A SHRINCS public key contains the roots of two hash trees. The wallet
+has no way to add a point to a hash and get a new root for which the
+signer knows the corresponding secret keys. So how can it keep issuing addresses on its own?
 
-## Two addresses, one pool
+HD-SHRINCS starts with a fixed pool of keys. Each address commits to
+several of them, leaving the signer free to choose one when the coins
+are spent.
 
-In the [README example](../README.md#example-usage), the wallet has a pool
-of 64 keys called **anchors**. It picks eight as candidates for each address.
-Since picking an anchor doesn't reserve it, the same one can turn up on
-several lists.
+[Ordinary SHRINCS](#how-an-ordinary-shrincs-key-works) · [HD-SHRINCS](#what-hd-shrincs-changes) · [Costs](#how-far-do-64-anchors-go) · [Glossary](#glossary)
+
+## How an ordinary SHRINCS key works
+
+An ordinary SHRINCS key gives the signer two ways to sign. Both signatures
+verify against the same 48-byte public key, which holds a public seed and
+two tree roots. A root is a single hash that commits to all the public
+keys in a tree.
+
+![One SHRINCS key pair supports two paths. With a trusted counter and an unused key, the signer can sign statefully. After losing the counter it can sign statelessly. Both signatures verify under the same public key.](img/plain-shrincs.svg)
+
+On the **stateful** path, the signer works through a tree of one-time
+keys in order. It keeps a counter so it never signs two different messages
+with the same one-time key. The first signature can be as small as 548
+bytes.
+
+The **stateless** path needs the secret key but no counter. A hash of the
+message and a randomizer selects a position in a much larger structure.
+The key at that position can sign a small number of messages, so a
+repeat is tolerable. Along with the message signature, the signer sends
+the signatures and Merkle paths that connect it to the public root
+through five layers of trees. That brings the total to 5,777 bytes.
+
+This gives an ordinary SHRINCS wallet a way to spend even if it loses
+its signing record. Both ways of signing are built into SHRINCS.
+
+## What HD-SHRINCS changes
+
+HD-SHRINCS separates the two components. The signer generates a pool
+of small stateful trees, called **anchors**, and a separate set of
+stateless keys. Each address has several anchors for the **fast path**
+and one stateless key for the **fallback**.
+
+The key generator in the [SHRINCS draft](https://github.com/bitcoin/bips/blob/7bfbd444c4dd8b3899413509b4c0fec5a5c3a1de/bip-XXXX.md#why-combine-stateful-and-stateless-signatures)
+creates both components together. Support for generating them separately
+remains an [open question](#what-remains-open).
+
+### Two addresses, one pool
+
+The [wallet in the README](../README.md#example-usage) has 64 anchors
+and four fallback keys. It picks eight candidate anchors for each
+address. Since picking an anchor doesn't reserve it, the same one can
+turn up on several lists.
 
 Take addresses 7 and 14. They have three anchors in common, including
 anchor 12.
@@ -43,7 +84,7 @@ So why skip 12 on the second spend? Using it again would reveal the same
 public key on-chain and link the two addresses. The signer prevents that
 by reserving each anchor permanently for the first address that uses it.
 
-## What does the signer need to remember?
+### What does the signer need to remember?
 
 Knowing that anchor 12 belongs to address 7 tells the signer which
 anchor to use. But each anchor in this wallet contains four **one-time
@@ -59,19 +100,8 @@ it saves the updated counter to disk. A crash between those two steps
 can cost us an unused key. That's preferable to using the same key
 twice, which could let someone forge a signature.
 
-The **stateless** way to sign requires no such counter. The signer still
-needs the secret key, but it can sign without knowing which messages it
-signed before or how many times it used that key.
-
-![A 48-byte SHRINCS public key contains a public seed and two roots. The first stateful signature is 548 bytes. A stateless signature is 5,777 bytes.](img/shrincs-key.svg)
-
-The difference in size is why HD-SHRINCS uses both. The first stateful
-signature from an anchor takes 548 bytes. That's the **fast path**.
-
-A stateless signature takes 5,777 bytes. Each address commits to one of
-the account's four stateless keys as a **fallback**. We can still spend
-from address 7 if we've used all four one-time keys in anchor 12, or
-if we've lost track of which ones we used.
+If we use all four keys, or lose track of which ones we've used, address
+7 still has its stateless fallback.
 
 <details>
 <summary><strong>Why can a one-time key sign only once?</strong> A short guide to SHRINCS</summary>
@@ -176,12 +206,31 @@ OP_CHECKSIG
 ```
 
 The second push contains a one-byte scheme flag and a 48-byte SHRINCS
-public key. A candidate script puts the anchor root in the stateful slot
-(`sf_root`) and zeros in the stateless slot (`sl_root`). A fallback script
-does the reverse. The [wallet specification](SPEC.md#2-derive-an-output)
+public key. Only one of the two root fields is active in each script.
+The candidate script sets the stateless root (`sl_root`) to zero. The
+fallback script sets the stateful root (`sf_root`) to zero.
+
+![An ordinary SHRINCS key has both roots. Anchor 12's script uses only its stateful root. The script for fallback key 2 uses only its stateless root.](img/shrincs-key.svg)
+
+The [wallet specification](SPEC.md#2-derive-an-output)
 gives the byte layout and derivation rules.
 
 </details>
+
+### How the two trees fit together
+
+The script for anchor 12 contains the root of another Merkle tree.
+That gives the verifier two separate things to check.
+
+![The 32-byte root of address 7 commits to nine scripts. One script contains anchor 12's 16-byte root, which commits to four one-time keys. The first fast spend uses key 1.](img/two-trees.svg)
+
+The **address tree** shows that address 7 allows a spend with anchor 12.
+Its 32-byte root is in the transaction output. The four sibling hashes
+travel in the witness's control block.
+
+The **anchor tree** shows that the one-time key used to sign belongs to
+anchor 12. Its 16-byte root is in the revealed script. The hashes for
+this second path are already inside the SHRINCS signature.
 
 ## What if all eight candidates are taken?
 
@@ -193,11 +242,15 @@ It also reveals the fallback key. If both addresses 7 and 14 take this
 path, anyone can see key 2 in both witnesses. The blinds still make the
 script hashes different, but the public keys are right there to compare.
 
-Even on the fast path, amounts, timing and transaction structure can link
-payments. The [privacy analysis](PROOFS.md#2-check-what-the-privacy-comparison-preserves)
-also estimates what it would take to recover a blind once another spend
-has revealed the key. For a single exposed leaf hash, the estimate is
-about 2⁶⁴ quantum hash queries.
+What if only address 14 falls back? Its spend reveals key 2. Someone
+looking at address 7's earlier fast spend now has the hash of its fallback
+script and a candidate key. To test whether the same key was used, they'd
+need to find a blind that makes the script hash match.
+
+A 16-byte blind has 2¹²⁸ possible values. The [privacy
+analysis](PROOFS.md#2-check-what-the-privacy-comparison-preserves) estimates
+about 2⁶⁴ quantum hash queries to find a match. Amounts, timing and
+transaction structure can still link payments independently of the keys.
 
 ### What survives a restore?
 
@@ -228,12 +281,30 @@ the [model](COSTS.md#how-often-does-the-fallback-matter) puts the expected
 share of fallback spends at **30.2%** with one candidate and **1.1%** with
 eight.
 
-Those extra choices add three 32-byte hashes to the witness. A fourth
-hash covers the fallback. Add 18 bytes for the blind and its script
-instructions and the first fast spend costs **146 extra witness bytes**
-compared with a single independent SHRINCS key.
+### Where the 753 bytes go
+
+Here is the first fast spend from address 7, including both Merkle paths.
+
+| Witness component | Bytes |
+|---|---:|
+| SHRINCS signature (548) and hash type (1) | 549 |
+| Script for anchor 12 | 69 |
+| Control block (1 header byte and four 32-byte hashes) | 129 |
+| Item count and length prefixes | 6 |
+| **Total** | **753** |
+
+A single independent SHRINCS key in a P2MR script would take an estimated
+607 witness bytes. The extra 146 bytes come from the four sibling hashes
+(128 bytes) and the blind with its script instructions (18 bytes).
 
 ![First witnesses take an estimated 607 bytes for an independent key, 753 bytes on the fast path and 5,886 bytes on fallback. The fast path adds 128 bytes of hashes and 18 bytes for the blind.](img/witness-bytes.svg)
+
+For [fee calculations](COSTS.md#p2mr-spending-costs), include the 41
+non-witness bytes of the input. That gives an estimated 192.75 vB for
+the independent key, 229.25 vB for the first fast spend and 1,512.50 vB
+for a fallback, before rounding the transaction's total virtual size.
+
+### What changes as the pool fills?
 
 As the pool fills up, even eight choices may not help. Once 63 anchors
 are taken, a new address has to include the one remaining free anchor
@@ -257,7 +328,9 @@ of spends is independent of those choices.
 With [256 anchors](first-spends.svg), the view key grows to 4,197 bytes,
 but the mean witness at 100 first spends drops from 2,603 bytes to about
 753. The pool size is part of the account's key derivation, so increasing
-it creates a new account. Existing addresses keep their original candidates.
+it creates a new account. To get fresh anchors for future payments, the
+signer can export a new account's view key. Existing addresses keep
+their original candidates.
 
 ## Comparison with precomputed addresses
 
@@ -292,6 +365,34 @@ roots together. Whether implementations will accept separately generated
 components remains open.
 
 The security arguments have had no independent human cryptographic review.
+
+## Glossary
+
+- [Anchor](SPEC.md#1-export-a-view-key). A stateful signing tree that the
+  signer reserves for one address on its first fast spend.
+- [Blind](SPEC.md#2-derive-an-output). A value added to a script so that
+  two addresses using the same key have different script hashes.
+- [Control block](https://bips.dev/360/). The part of a script spend that
+  carries the leaf version and the hashes needed to reconstruct the output
+  root in P2MR.
+- [Merkle path](https://bips.dev/341/). The sibling hashes needed to
+  reconstruct a tree's root from one leaf.
+- [One-time key](https://github.com/bitcoin/bips/blob/7bfbd444c4dd8b3899413509b4c0fec5a5c3a1de/bip-XXXX.md#on-managing-state).
+  A signing key that can safely sign only one message.
+- [P2MR](https://bips.dev/360/). Pay to Merkle Root, a proposed Bitcoin
+  output that commits to a tree of spending scripts.
+- [SHRINCS](https://github.com/bitcoin/bips/blob/7bfbd444c4dd8b3899413509b4c0fec5a5c3a1de/bip-XXXX.md).
+  Short for *Shrunken SPHINCS*, a proposed hash-based signature scheme
+  for Bitcoin.
+- [Stateful and stateless signing](https://github.com/bitcoin/bips/blob/7bfbd444c4dd8b3899413509b4c0fec5a5c3a1de/bip-XXXX.md#why-combine-stateful-and-stateless-signatures).
+  Stateful signing needs a reliable record of prior use. Stateless signing
+  needs no such record.
+- [View key](SPEC.md#1-export-a-view-key). The public roots, chain code
+  and parameters a watch-only wallet uses to derive addresses.
+- [Witness](https://bips.dev/141/). Data supplied with a transaction input
+  to satisfy the spending conditions of the output it spends.
+- [Xpub](https://bips.dev/32/). A BIP32 extended public key. It contains
+  a public key and chain code for deriving non-hardened child public keys.
 
 [Run the example](../README.md#example-usage) · [Read the spec](SPEC.md) ·
 [Check the numbers](COSTS.md) · [Read the paper](../paper/hdshrincs.pdf) ·

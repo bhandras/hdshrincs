@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 598" role="img">
+<title>The script for anchor 12 connects two distinct Merkle trees</title>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6b80"/></marker></defs>
+<rect width="600" height="598" fill="white"/>
+<g font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<text x="24" y="37" font-size="25" fill="#24354c" font-weight="bold">Address 7</text>
+<text x="576" y="37" font-size="21" fill="#205dc2" text-anchor="end" font-weight="bold">32-byte output root</text>
+<path d="M45 222L74 176" stroke="#00745f" stroke-width="4" fill="none"/>
+<path d="M103 222L74 176" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M161 222L190 176" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M219 222L190 176" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M277 222L306 176" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M335 222L306 176" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M393 222L422 176" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M451 222L422 176" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M74 176L132 134" stroke="#00745f" stroke-width="4" fill="none"/>
+<path d="M190 176L132 134" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M306 176L364 134" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M422 176L364 134" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M132 134L248 92" stroke="#00745f" stroke-width="4" fill="none"/>
+<path d="M364 134L248 92" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M248 92L389 54" stroke="#00745f" stroke-width="4" fill="none"/>
+<path d="M530 222L389 54" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<circle cx="74" cy="176" r="8" fill="#00745f"/>
+<circle cx="190" cy="176" r="8" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="306" cy="176" r="8" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="422" cy="176" r="8" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="132" cy="134" r="8" fill="#00745f"/>
+<circle cx="364" cy="134" r="8" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="248" cy="92" r="8" fill="#00745f"/>
+<circle cx="389" cy="54" r="8" fill="#205dc2"/>
+<rect x="21" y="212" width="48" height="42" rx="6" fill="#00745f" stroke="#00745f" stroke-width="1.5"/>
+<text x="45" y="240" font-size="21" fill="white" text-anchor="middle" font-weight="bold">12</text>
+<rect x="79" y="212" width="48" height="42" rx="6" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="103" y="240" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">48</text>
+<rect x="137" y="212" width="48" height="42" rx="6" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="161" y="240" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">32</text>
+<rect x="195" y="212" width="48" height="42" rx="6" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="219" y="240" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">37</text>
+<rect x="253" y="212" width="48" height="42" rx="6" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="277" y="240" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">51</text>
+<rect x="311" y="212" width="48" height="42" rx="6" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="335" y="240" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">43</text>
+<rect x="369" y="212" width="48" height="42" rx="6" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="393" y="240" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">28</text>
+<rect x="427" y="212" width="48" height="42" rx="6" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="451" y="240" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">18</text>
+<rect x="483" y="212" width="94" height="42" rx="6" fill="#f6e6dc" stroke="#994414" stroke-width="1.5"/>
+<text x="530" y="240" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">Key 2</text>
+<text x="278" y="284" font-size="20" fill="#00745f" text-anchor="middle" font-weight="bold">Anchor scripts</text>
+<text x="530" y="284" font-size="20" fill="#994414" text-anchor="middle" font-weight="bold">Fallback</text>
+<path d="M45 254V314H96V388" stroke="#00745f" stroke-width="2.5" fill="none" marker-end="url(#arr)"/>
+<text x="113" y="327" font-size="22" fill="#00745f" font-weight="bold">The script for anchor 12 contains</text>
+<text x="113" y="356" font-size="22" fill="#00745f" font-weight="bold">the 16-byte root of this tree.</text>
+<text x="575" y="413" font-size="25" fill="#24354c" text-anchor="end" font-weight="bold">Anchor 12</text>
+<path d="M96 405L232 445" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M96 405L96 523" stroke="#00745f" stroke-width="4" fill="none"/>
+<circle cx="96" cy="405" r="9" fill="#00745f" stroke="#00745f" stroke-width="2"/>
+<path d="M232 445L368 485" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M232 445L232 523" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<circle cx="232" cy="445" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<path d="M368 485L504 525" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M368 485L368 523" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<circle cx="368" cy="485" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<rect x="39" y="518" width="114" height="42" rx="6" fill="#00745f" stroke="#00745f" stroke-width="1.5"/>
+<text x="96" y="546" font-size="21" fill="white" text-anchor="middle" font-weight="bold">Key 1</text>
+<rect x="175" y="518" width="114" height="42" rx="6" fill="#f4f6f9" stroke="#9aa8ba" stroke-width="1.5"/>
+<text x="232" y="546" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">Key 2</text>
+<rect x="311" y="518" width="114" height="42" rx="6" fill="#f4f6f9" stroke="#9aa8ba" stroke-width="1.5"/>
+<text x="368" y="546" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">Key 3</text>
+<rect x="447" y="518" width="114" height="42" rx="6" fill="#f4f6f9" stroke="#9aa8ba" stroke-width="1.5"/>
+<text x="504" y="546" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">Key 4</text>
+<text x="300" y="589" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">Four one-time keys</text>
+</g>
+</svg>

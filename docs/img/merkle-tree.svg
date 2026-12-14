@@ -10,7 +10,7 @@
 <path d="M231 159L369 225" stroke="#9aa8ba" stroke-width="3" fill="none"/>
 <path d="M231 159L231 262" stroke="#9aa8ba" stroke-width="3" fill="none"/>
 <circle cx="231" cy="159" r="10" fill="white" stroke="#24354c" stroke-width="3"/>
-<path d="M369 225L507 291" stroke="#9aa8ba" stroke-width="3" fill="none"/>
+<path d="M369 225L507 285" stroke="#9aa8ba" stroke-width="3" fill="none"/>
 <path d="M369 225L369 262" stroke="#9aa8ba" stroke-width="3" fill="none"/>
 <circle cx="369" cy="225" r="10" fill="white" stroke="#24354c" stroke-width="3"/>
 <text x="117" y="90" font-size="21" fill="#24354c">16-byte root</text>

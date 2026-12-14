@@ -98,26 +98,105 @@ def pool():
     s.save("two-addresses.svg")
 
 
-def key():
-    """Show the two roots in the order used by a SHRINCS public key."""
-    s = Svg(300, "The 48-byte public key and its two signing paths")
-    s.text(24, 38, "One public key, three 16-byte fields", 25, bold=True)
+def plain_shrincs():
+    """Trace both signing choices back to a single public key."""
+    s = Svg(481, "Ordinary SHRINCS verifies either signature with the same public key")
+    s.text(300, 40, "One SHRINCS key pair", 26, INK, "middle", True)
+    s.text(300, 80, "Can the signer safely use a one-time key?", 22, INK, "middle")
+    for x, color, tint, answer, mode, size in (
+        (156, TEAL, TEAL_T, "Yes", "Stateful", "From 548 B"),
+        (444, BROWN, BROWN_T, "No", "Stateless", "5,777 B"),
+    ):
+        s.path(f"M300 96V112H{x}V136", MUTED, 2, arrow=True)
+        s.rect(x - 132, 143, 264, 133, tint, color, 12, 2)
+        s.text(x, 178, answer, 21, color, "middle", True)
+        s.text(x, 218, mode, 26, INK, "middle", True)
+        s.text(x, 254, size, 22, INK, "middle")
+        s.path(f"M{x} 276V301H300", color, 2.5)
+    s.line(300, 301, 300, 329, MUTED, 2, arrow=True)
+    s.text(300, 362, "Both verify with the same 48-byte public key", 22, INK, "middle", True)
+    key_fields(s, 385, "Stateless root", "Stateful root")
+    s.text(300, 466, "16 bytes per field", 20, MUTED, "middle")
+    s.save("plain-shrincs.svg")
+
+
+def key_fields(s, y, stateless, stateful):
+    """Draw the three fields in wire order, shading only active roots."""
     for i, (label, fill, stroke) in enumerate((
         ("Public seed", PANEL, LINE),
-        ("Stateless root", BROWN_T, BROWN),
-        ("Stateful root", TEAL_T, TEAL),
+        (stateless, BROWN_T, BROWN),
+        (stateful, TEAL_T, TEAL),
     )):
+        if not label:
+            label, fill, stroke = "16 zero bytes", "white", LINE
         x = 24 + i * 184
-        s.rect(x, 65, 184, 60, fill, stroke, 0)
-        s.text(x + 92, 102, label, 21, INK, "middle", True)
-    for x, root, color, title, size in (
-        (154, 300, BROWN, "Stateless signature", "5,777 B"),
-        (446, 484, TEAL, "First stateful signature", "548 B"),
+        s.rect(x, y, 184, 50, fill, stroke, 0)
+        s.text(x + 92, y + 32, label, 21, INK, "middle", True)
+
+
+def key():
+    """Compare the public key in each script with the draft key format."""
+    s = Svg(365, "Ordinary SHRINCS and the two key formats in address 7")
+    for y, title, sl, sf in (
+        (36, "Ordinary SHRINCS key", "Stateless root", "Stateful root"),
+        (150, "Address 7 · anchor 12", None, "Stateful root"),
+        (264, "Address 7 · fallback key 2", "Stateless root", None),
     ):
-        s.path(f"M{root} 125V149H{x}V180", color, 2, arrow=True)
-        s.text(x, 215, title, 21, INK, "middle")
-        s.text(x, 265, size, 36, color, "middle", True)
+        s.text(24, y, title, 23, bold=True)
+        key_fields(s, y + 16, sl, sf)
     s.save("shrincs-key.svg")
+
+
+def two_trees():
+    """The selected script contains the anchor root, not an extra branch."""
+    s = Svg(598, "The script for anchor 12 connects two distinct Merkle trees")
+    s.text(24, 37, "Address 7", 25, bold=True)
+    s.text(576, 37, "32-byte output root", 21, BLUE, "end", True)
+    # Eight script leaves form a balanced subtree beside a single fallback.
+    nodes = [(45 + 58 * i, 222) for i in range(8)]
+    levels = [nodes]
+    for y in (176, 134, 92):
+        prev = levels[-1]
+        levels.append([((a[0] + b[0]) // 2, y) for a, b in zip(prev[::2], prev[1::2])])
+    levels[-1].append((530, 222))
+    levels.append([(389, 54)])
+    for layer, parents in zip(levels, levels[1:]):
+        for i, (x, y) in enumerate(layer):
+            px, py = parents[i // 2]
+            s.line(x, y, px, py, TEAL if i == 0 else LINE, 4 if i == 0 else 2)
+    for layer in levels[1:]:
+        for i, (x, y) in enumerate(layer):
+            if (x, y) == levels[-1][0]:
+                s.circle(x, y, 8, BLUE)
+            elif i == 0:
+                s.circle(x, y, 8, TEAL)
+            elif (x, y) != levels[-2][1]:
+                s.circle(x, y, 8, "white", LINE, 2)
+    for (x, y), number in zip(nodes, A7):
+        s.rect(x - 24, y - 10, 48, 42, TEAL if number == 12 else TEAL_T, TEAL, 6)
+        s.text(x, y + 18, number, 21, "white" if number == 12 else INK, "middle", True)
+    s.rect(483, 212, 94, 42, BROWN_T, BROWN, 6)
+    s.text(530, 240, "Key 2", 21, INK, "middle", True)
+    s.text(278, 284, "Anchor scripts", 20, TEAL, "middle", True)
+    s.text(530, 284, "Fallback", 20, BROWN, "middle", True)
+
+    s.path("M45 254V314H96V388", TEAL, 2.5, arrow=True)
+    s.text(113, 327, "The script for anchor 12 contains", 22, TEAL, bold=True)
+    s.text(113, 356, "the 16-byte root of this tree.", 22, TEAL, bold=True)
+    s.text(575, 413, "Anchor 12", 25, INK, "end", True)
+    # The first one-time key is one level below the root. The last two
+    # are siblings, as in the primer's depth-three tree.
+    for i in range(3):
+        x, y = 96 + 136 * i, 405 + 40 * i
+        s.line(x, y, x + 136, y + 40, LINE, 2)
+        s.line(x, y, x, 523, TEAL if i == 0 else LINE, 4 if i == 0 else 2)
+        s.circle(x, y, 9, TEAL if i == 0 else "white", TEAL if i == 0 else LINE, 2)
+    for i in range(4):
+        x = 96 + 136 * i
+        s.rect(x - 57, 518, 114, 42, TEAL if i == 0 else PANEL, TEAL if i == 0 else LINE, 6)
+        s.text(x, 546, f"Key {i + 1}", 21, "white" if i == 0 else INK, "middle", True)
+    s.text(300, 589, "Four one-time keys", 21, INK, "middle", True)
+    s.save("two-trees.svg")
 
 
 def chains():
@@ -147,7 +226,7 @@ def tree():
     s.text(24, 39, "Inside one anchor", 25, bold=True)
     for col in range(3):
         x, y = 93 + 138 * col, 93 + 66 * col
-        s.line(x, y, x + 138, y + 66, LINE, 3)
+        s.line(x, y, x + 138, y + (60 if col == 2 else 66), LINE, 3)
         s.line(x, y, x, 262, TEAL if col == 0 else LINE, 3)
         s.circle(x, y, 10, INK if col == 0 else "white", INK, 3)
     s.text(117, 90, "16-byte root", 21, INK)
@@ -253,5 +332,5 @@ def cost():
 if __name__ == "__main__":
     OUT = sys.argv[1]
     os.makedirs(OUT, exist_ok=True)
-    for draw in (pool, key, chains, tree, viewkey, address, cost):
+    for draw in (plain_shrincs, pool, key, chains, tree, viewkey, address, two_trees, cost):
         draw()
