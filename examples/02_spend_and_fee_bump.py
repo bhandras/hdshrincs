@@ -42,7 +42,7 @@ def spend(signer, view, coin, spent, i, change, witness_len):
 
 
 def fallback_size(signer):
-    if pool.zk is None:
+    if pool.proof_engine() is None:
         return FALLBACK_CONST, "constant (library not built)"
     wit = signer.spend_fallback(2, b"size probe")
     return len(wit), "measured from a real spend_fallback witness"

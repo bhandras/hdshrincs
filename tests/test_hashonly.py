@@ -1,9 +1,11 @@
 """Tests for hdshrincs/hashonly.py and hdshrincs/stateless.py. Synthetic seeds only.
 The CHECKSIGMUX scheme flag is hypothetical. Nothing here needs the proof library."""
 import hashlib
+import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from hdshrincs import bitcoin as btc
@@ -33,6 +35,30 @@ def windows(stack):
     root slot is the same in every wallet, so it is cut out first."""
     data = btc.witness_bytes(stack).replace(p2mr.DISABLED, b"")
     return {data[k:k + 16] for k in range(len(data) - 15)}
+
+
+class Standalone(unittest.TestCase):
+    def test_import_never_loads_proof_library(self):
+        # Other tests may already have loaded the lab, so check a fresh process.
+        subprocess.run([sys.executable, "-c",
+                        "import sys, hdshrincs.hashonly; assert 'hdshrincs.zk.engine' not in sys.modules"],
+                       cwd=Path(__file__).resolve().parents[1], check=True)
+
+    @patch.object(pool, "proof_engine", side_effect=AssertionError("unexpected proof engine"))
+    def test_hashonly_vectors(self, _engine):
+        # Synthetic fixtures from #16, with a fixed anchor for a reproducible witness.
+        wallet = ho.Signer(hashlib.sha256(b"public demo seed").digest(), create=True)
+        view = ho.View.decode(wallet.view.encode())
+        self.assertEqual(hashlib.sha256(view.encode()).hexdigest(),
+                         "cd1130550d3d811e7b5dda1f7707de622f18497444ae130fdba7ba3c3b64a528")
+        for i, expected in [
+            (7, "ba214e84f1a98f75eed021d9fe01dba558d0d6f8d7ec860f21747cd21a63bec5"),
+            (14, "d8bd46b511bf3a93e19e2d7e2c41ee51407fb4b7e382bfe5c9190c5889437afb"),
+        ]:
+            c = txc(view, i)
+            stack = wallet.spend(i, c, anchor=12) if i == 7 else wallet.spend_stateless(i, c)
+            self.assertTrue(ho.verify(view.script_pubkey(i), c, stack))
+            self.assertEqual(hashlib.sha256(btc.witness_bytes(stack)).hexdigest(), expected)
 
 
 class Stateless(unittest.TestCase):

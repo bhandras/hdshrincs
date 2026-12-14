@@ -153,7 +153,7 @@ def _fallback_xy(view, i):
 def _tree(view, i, fb=None):
     """(option leaf scripts, option leaf hashes, fallback script, fallback hash,
     picks). `fb` replaces the default fallback leaf, the proof leaf."""
-    _, picks, blinds, _, _, _ = view.parts(i)
+    picks, blinds = view.options(i)
     flag = flag_of(view)
     options = [option_script(view.pkseed(a), blinds[j], view.anchors[a], flag)
                for j, a in enumerate(picks)]
@@ -224,12 +224,13 @@ def spend(signer, i, txc, anchor=None, fb=None, hash_type=btc.SIGHASH_ALL):
 
 def spend_fallback(signer, i, txc):
     """Stateless path. Returns [proof, script, control]."""
-    if pool.zk is None:
+    zk = pool.proof_engine()
+    if zk is None:
         raise RuntimeError("run ./build.sh first")
     _, hashes, fb, fb_hash, _ = _tree(signer.view, i)
     option_root = _checked_option_root(txc, hashes, fb_hash)
     x, y = _fallback_xy(signer.view, i)
-    proof = pool.zk.prove([(x, y)], signer._authority, _fallback_context(fb_hash, txc))
+    proof = zk.prove([(x, y)], signer._authority, _fallback_context(fb_hash, txc))
     return [proof, fb, _control(TAPSCRIPT_LEAF, [option_root])]
 
 
@@ -240,7 +241,7 @@ def sigops_budget(stack):
     return 50 + witness_size(stack)
 
 
-def verify(script_pubkey, txc, stack, sigops_cost=SIGOPS_COST):
+def verify(script_pubkey, txc, stack, sigops_cost=SIGOPS_COST, *, allow_proof=True):
     """Public verifier for input txc.index of txc.tx. No view key. Template
     matcher, not an interpreter. `sigops_cost` is what a scheme BIP would
     charge for one signature check; none defines it yet."""
@@ -281,12 +282,13 @@ def verify(script_pubkey, txc, stack, sigops_cost=SIGOPS_COST):
             ok = got is not None and hmac.compare_digest(got, sf_root)
         # CHECKSIGMUX charges the cost after verification, before the result.
         return ok and sigops_budget(stack) >= sigops_cost
-    if (version == TAPSCRIPT_LEAF and len(script) == 34 and script[0] == 0x20
-            and script[-1] == OP_CHECKHDPROOF):
-        if pool.zk is None:
+    if (allow_proof and version == TAPSCRIPT_LEAF and len(script) == 34
+            and script[0] == 0x20 and script[-1] == OP_CHECKHDPROOF):
+        zk = pool.proof_engine()
+        if zk is None:
             raise RuntimeError("run ./build.sh first")
-        return pool.zk.verify([(script[1:17], script[17:33])], sig,
-                              _fallback_context(leaf, txc))
+        return zk.verify([(script[1:17], script[17:33])], sig,
+                         _fallback_context(leaf, txc))
     return False
 
 

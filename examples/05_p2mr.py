@@ -108,7 +108,7 @@ def main():
             ("P2MR HD-SHRINCS fast", stack),
             ("P2MR HD-SHRINCS fast, w=256", stack256)]
 
-    if pool.zk is None:
+    if pool.proof_engine() is None:
         print("\nfallback spend skipped: run ./build.sh first")
     else:
         wallet = pool.Signer(hashlib.sha256(b"example-05").digest(), n=64, k=8,

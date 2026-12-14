@@ -202,7 +202,7 @@ class DraftAnchor(unittest.TestCase):
         self.assertFalse(hd.anchor_verify(sig, self.PKSEED, root, b"msg"))
 
 
-@unittest.skipIf(hd.zk is None, "proof library not built, run ./build.sh")
+@unittest.skipIf(hd.proof_engine() is None, "proof library not built, run ./build.sh")
 class Fallback(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -241,7 +241,7 @@ class Fallback(unittest.TestCase):
         ctx = hd._fallback_context([d], b"tx")
         for guess in (self.view.fb_root, bytes(16), x):
             try:
-                proof = hd.zk.prove([(x, y)], guess, ctx)
+                proof = hd.proof_engine().prove([(x, y)], guess, ctx)
             except RuntimeError:
                 continue            # prover refused the wrong witness
             self.assertFalse(hd.verify_fallback(d, b"tx", opening + proof))
@@ -251,10 +251,10 @@ class Fallback(unittest.TestCase):
         # at least one circuit constraint. 0 survivors is the only good answer.
         opening = self.cold.fallback_opening(3)
         pair = (opening[1:17], opening[17:33])
-        self.assertEqual(hd.zk.tamper_survivors([pair], self.cold._authority), 0)
+        self.assertEqual(hd.proof_engine().tamper_survivors([pair], self.cold._authority), 0)
         opening2 = self.cold.fallback_opening(4)
         pair2 = (opening2[1:17], opening2[17:33])
-        self.assertEqual(hd.zk.tamper_survivors([pair, pair2], self.cold._authority), 0)
+        self.assertEqual(hd.proof_engine().tamper_survivors([pair, pair2], self.cold._authority), 0)
 
     def test_shared_proof(self):
         idx = [0, 1, 2, 3]
@@ -271,7 +271,7 @@ class Fallback(unittest.TestCase):
     def test_proof_size_formula(self):
         for n in (1, 2, 4):
             _, proof = self.cold.spend_fallback_batch(list(range(20, 20 + n)), b"tx")
-            self.assertEqual(len(proof), hd.zk.proof_size(n))
+            self.assertEqual(len(proof), hd.proof_engine().proof_size(n))
             self.assertEqual(len(proof), 3642 + 704 * n)
 
     def test_works_after_pool_is_empty_and_state_is_lost(self):
@@ -381,7 +381,7 @@ def sizes():
     for k in (2, 4, 8, 16, 1024):
         levels = k.bit_length() - 1
         print(f"  pooled fast spend, k={k:<5}        {3 + 64 + 548 + 16*(levels+1)}")
-    if hd.zk:
+    if hd.proof_engine():
         import time
         cold = hd.Signer(SEED, n=8, k=8, depth=1, account=9, create=True)
         t0 = time.perf_counter(); w = cold.spend_fallback(0, b"tx")

@@ -17,7 +17,7 @@ def tx_for(coin, value):
 
 
 def main():
-    if pool.zk is None:
+    if pool.proof_engine() is None:
         print("run ./build.sh first")
         return
 
