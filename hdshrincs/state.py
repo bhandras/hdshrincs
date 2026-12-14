@@ -13,8 +13,8 @@ The state is one record, rewritten whole on every reservation:
     file = body || "\\n" || hex(HMAC-SHA256(mac_key, body)) || "\\n"
 
 - format:   "hdshrincs-state/lab-v1".
-- pool:     hex of the pool identity, SHA-256 over the view key, the depth and
-            the anchor set (see `pool_id`). A record of another pool is refused.
+- pool:     hex of the anchor pool identity (see `pool_id`). All fallback
+            variants using the same anchors share their leaf counters.
 - seq:      write counter, 0 for a new wallet, +1 per write.
 - assigned: [[address, anchor], ...], sorted. One anchor per address that
             has spent, one address per anchor.
@@ -64,9 +64,9 @@ class StateError(Exception):
 
 
 def pool_id(view, depth):
-    """Public identity of a pool: its view key, anchor depth and anchor set."""
-    return hashlib.sha256(b"hdshrincs-state/pool" + view.encode() + bytes([depth])
-                          + view.wots.kind).digest()
+    """Identify the fast signing keys independently of the fallback engine."""
+    return hashlib.sha256(b"hdshrincs-state/anchors" + bytes([view.k]) + view.chain
+                          + b"".join(view.anchors) + bytes([depth]) + view.wots.kind).digest()
 
 
 # ------------------------------------------------------------- storage ---

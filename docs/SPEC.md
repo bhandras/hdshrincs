@@ -279,11 +279,15 @@ record = body || "\n" || hex(HMAC-SHA256(mac_key, body)) || "\n"
 
 | Field | Meaning |
 |---|---|
-| `pool_id` | `SHA-256("hdshrincs-state/pool" \|\| view.encode() \|\| [d] \|\| kind)`, `kind` the anchor set's kind byte, `0x00` for W16 and `0x02` for W256. A record of another pool is refused. |
+| `pool_id` | `SHA-256("hdshrincs-state/anchors" \|\| [K] \|\| C \|\| concat(anchor roots in order) \|\| [d] \|\| kind)`, `kind` the anchor set's kind byte, `0x00` for W16 and `0x02` for W256. A record of another pool is refused. |
 | `mac_key` | `prf(m, "state-mac")`. An edited record is refused. |
 | `seq` | 0 for a new wallet, +1 per write. |
 | `assigned` | Sorted pairs. Each address at most once, each anchor at most once, each anchor one of the address's picks. |
 | `next` | Sorted pairs, `1 <= leaf <= d + 1`. The next unused leaf; `d + 1` records an exhausted anchor. An anchor not listed has used no leaf. The anchors listed are exactly the assigned ones. |
+
+All signers using the same anchors must share one store. The fallback root is
+excluded from `pool_id` so installing or removing the proof engine leaves the
+hash-only wallet's assignments and counters intact.
 
 Fast spend, under the signer's lock and the store's exclusive lock (`FileStore`: `flock` on
 `path + ".lock"`):
