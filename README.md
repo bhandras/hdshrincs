@@ -2,13 +2,18 @@
 
 **BIP32-style watch-only address derivation for hash-based signatures.**
 
-A [BIP32](https://bips.dev/32/) extended public key (xpub) lets a watch-only wallet derive
-non-hardened child public keys without the signer. [SHRINCS](https://github.com/bitcoin/bips/pull/2407)
-lacks the elliptic-curve operations that make this possible.
+A signer with a wallet seed can generate a [SHRINCS][shrincs] key
+pair for each index and reproduce it later. A watch-only wallet needs
+to issue fresh addresses without access to that seed or the signer.
 
-HD-SHRINCS separates **address derivation** from **signing capacity**. A view key lets
-a watch-only wallet derive up to 2³² addresses per account. The signer assigns a key
-on the first fast spend from an address. Issuing more addresses consumes no one-time keys.
+With [BIP32](https://bips.dev/32/), an extended public key (xpub) lets
+the wallet derive non-hardened child public keys. SHRINCS has no
+equivalent operation. HD-SHRINCS gives the wallet a **view key** for
+deriving addresses from a fixed pool of public keys.
+
+The view key covers up to 2³² addresses per account. Issuing an
+address consumes no one-time keys. The signer reserves a key on the
+first fast spend from that address.
 
 The first fast spend adds **146 witness bytes** over a single SHRINCS key in the same
 output format. A larger stateless signature lets the wallet spend after it exhausts
@@ -18,7 +23,9 @@ the available keys or loses its signing state.
 > rules. The anchor and stateless signatures are the SHRINCS draft's, made with its reference code.
 > It has had no independent human cryptographic review.
 
-[Example usage](#example-usage) · [FAQ](#faq) · [Security](#security-and-formal-verification) · [Paper](paper/hdshrincs.pdf) · [Specification](docs/SPEC.md)
+[Explainer](docs/EXPLAINER.md) · [Example usage](#example-usage) ·
+[FAQ](#faq) · [Security](#security-and-formal-verification) ·
+[Paper](paper/hdshrincs.pdf) · [Specification](docs/SPEC.md)
 
 ## How it works
 
@@ -169,9 +176,14 @@ Further signatures require the fallback.
 
 ### Can I recover from BIP39 words?
 
-Keep the original parameters and any passphrase with the backup. Together they
-reproduce the addresses, but the words do not record which one-time keys were used.
-A restored signer must use the fallback. See [Recovery](docs/RECOVERY.md).
+With the original wallet parameters and any passphrase, the words
+let the signer recreate the keys and addresses. To find payments, a
+wallet must still scan the blockchain for matching outputs. The
+prototype derives the output scripts but has no blockchain scanner.
+
+The words cannot tell the signer which one-time keys it has used.
+A signer restored without that record must use the fallback.
+See [Recovery](docs/RECOVERY.md).
 
 ### Could this run on Bitcoin today?
 
@@ -227,3 +239,5 @@ questions for each variant.
 No license has been chosen. The optional [lab build](docs/RUN.md#optional-proof-engine) fetches libtalos_voleith (AGPL-3.0-only).
 `hdshrincs/vendor/shrincs.py` is the SHRINCS reference code from bitcoin/bips#2407 at `7bfbd44`,
 unmodified, under CC0-1.0 OR MIT.
+
+[shrincs]: https://github.com/bitcoin/bips/blob/7bfbd44/bip-XXXX.md
