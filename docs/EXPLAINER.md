@@ -11,14 +11,21 @@ key](https://bips.dev/360/) from a public key on Bitcoin's elliptic
 curve. [SHRINCS][shrincs] is a proposed Bitcoin signature scheme that
 uses hashes to resist that attack.
 
-A SHRINCS public key contains the roots of two hash trees. The wallet
-has no way to add a point to a hash and get a new root for which the
-signer knows the corresponding secret keys. So how can it keep issuing
-addresses on its own?
+A signer can already generate SHRINCS keys deterministically. For
+example, it can derive a seed for each index from a single wallet
+seed and use it to generate an independent key pair. Repeating those
+steps with the same parameters recovers the same keys.
 
-HD-SHRINCS starts with a fixed pool of keys. Each address commits to
-several of them, leaving the signer free to choose one when the coins
-are spent.
+The watch-only wallet has a different problem. It needs to issue the
+next address without the wallet seed or another call to the signer.
+A SHRINCS public key contains two hash tree roots, and the draft
+provides no way to derive a child public key from them as BIP32 does.
+
+HD-SHRINCS gives the wallet a **view key**. Instead of asking the
+signer to generate a new key pair for each address, the wallet builds
+fresh addresses from a fixed pool of public keys. Each address commits
+to several candidates, leaving the signer free to choose one when the
+coins are spent.
 
 [Ordinary SHRINCS](#how-an-ordinary-shrincs-key-works) ·
 [HD-SHRINCS](#what-hd-shrincs-changes) ·
@@ -278,10 +285,18 @@ transaction structure can still link payments independently of the keys.
 
 ### What survives a restore?
 
-With the seed and original wallet parameters, we can rebuild the keys
-and addresses. Restoring from backup words also requires any passphrase
-used to create the wallet. The seed tells us nothing about which anchors
-we assigned or how far their counters advanced.
+With the seed and original wallet parameters, the signer can rebuild
+the same view key. Restoring from backup words also requires any
+passphrase used to create the wallet.
+
+For example, the view key and index 7 give us the script for address 7.
+To find out whether anyone paid it, we still have to look for matching
+outputs on the blockchain. For a full rescan it helps to keep the range
+of indices the wallet issued, including gaps. The [prototype][recovery]
+derives the scripts but leaves scanning to the wallet.
+
+The seed tells us nothing about which anchors we assigned or how far
+their counters advanced.
 
 Could we reconstruct the counters by scanning the blockchain? Suppose
 we signed the fee bump for address 7, but the original transaction
@@ -432,5 +447,6 @@ review.
 [paths]: https://github.com/bitcoin/bips/blob/7bfbd44/bip-XXXX.md#L287
 [state]: https://github.com/bitcoin/bips/blob/7bfbd44/bip-XXXX.md#L2974
 [mux]: https://github.com/pqc-workgroup/CHECKSIGMUX/tree/81bcdb2
+[recovery]: RECOVERY.md#recovery-steps
 [privacy]: PROOFS.md#2-check-what-the-privacy-comparison-preserves
 [costs]: COSTS.md#how-often-does-the-fallback-matter
