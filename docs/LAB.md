@@ -1,13 +1,26 @@
 # HD-SHRINCS lab format
 
-For the hash-only wallet, start with the [wallet specification](SPEC.md).
-This reference also covers the native format and experimental variants.
+For the wallet in the README, start with the
+[wallet specification](SPEC.md). To check a particular byte or
+reproduce a test vector, use the relevant encoding below.
 
-**Status: lab-v1, will change.** Derived from `hdshrincs/pool.py`. If this file and the code
-disagree, the code is right and this file is a bug. Research prototype, not for funds.
+- [Native format](#1-constants-and-primitives) covers the original
+  proof wallet. Sections 1–8 follow it from key generation to
+  verification.
+- [Signing state](#9-signer-state-rules) explains what the signer
+  saves before it produces a signature.
+- [P2MR](#p2mr-encoding-lab-v1) puts the proof in a script tree.
+  [Hash-only P2MR](#hash-only-mode-on-p2mr) replaces that proof
+  with a stateless SHRINCS signature.
+- [BIP39](#seed-from-bip39-words) gives the seed derivation shared
+  by the formats.
 
-All integers are big-endian. `||` is concatenation. `[x]` is one byte. `u32(i)` is `i` as 4 bytes,
-`0 <= i < 2^32`.
+**Lab-v1 is experimental and may change. Never fund these outputs.**
+The implementation in [pool.py](../hdshrincs/pool.py) takes
+precedence if the descriptions disagree.
+
+All integers are big-endian. Write `||` for concatenation, `[x]`
+for one byte and `u32(i)` for the four bytes of `0 <= i < 2^32`.
 
 ## 1. Constants and primitives
 
@@ -22,7 +35,8 @@ All integers are big-endian. `||` is concatenation. `[x]` is one byte. `u32(i)` 
 | `CTX` | `b""`, the SHRINCS context string of anchor signatures. A scheme BIP would fix it. |
 | `INNER` | `b"hd-lab/root/v1!\0"` (16 bytes). Must equal `inner_key` in `hdshrincs/zk/proof.c`. |
 
-Definitions, as coded:
+The native format uses these functions to derive keys and hash
+the components of an address.
 
 | Name | Definition | Output |
 |---|---|---|
@@ -32,11 +46,13 @@ Definitions, as coded:
 | `H_msg(pkseed, q, r, ctr, msg)` | W256 lab anchors only: `SHA-256(TAG \|\| "Hmsg256/" \|\| pkseed \|\| [q] \|\| r \|\| ctr(2) \|\| msg)[:16]`, one digit per byte, see "Anchor parameter sets". W16 anchors use the draft's `H_msg_sf` (section 4). | 16 digits |
 | `F(k, v)` | `AES128_k(v) XOR v`, both 16 B, via `zk.f` | 16 B |
 
-`F` without the proof library (stand-in): `h16("Fzk", k, v)`. Addresses differ between the two.
-Run `./build.sh` to get the real `F`.
+Without the proof library, `h16("Fzk", k, v)` stands in for `F`.
+Running `./build.sh` enables the AES implementation, which changes
+the addresses that depend on `F`.
 
-Address and W256 anchor hashes, all `h16` with these labels. W16 anchors hash with the draft's
-code instead (section 4).
+The address hashes and W256 anchor hashes use `h16` with the labels
+below. W16 anchors use the
+[draft functions](#4-anchor-stateful-signature).
 
 | Use | Call |
 |---|---|
@@ -49,7 +65,8 @@ code instead (section 4).
 
 ## 2. View key
 
-Size: `49 + 16N` bytes.
+A native view key takes `49 + 16N` bytes. The first 49 bytes hold
+everything the wallet needs apart from the anchor roots.
 
 | Offset | Length | Field |
 |---:|---:|---|
@@ -58,11 +75,14 @@ Size: `49 + 16N` bytes.
 | 33 | 16 | fallback root `R` |
 | 49 + 16t | 16 | anchor root `T_t`, for `t` in `0..N-1` |
 
-Decode rejects `len < 65` or `(len - 49) % 16 != 0`. `N` is implied by the length.
+The decoder infers `N` from the length. It rejects `len < 65` or
+`(len - 49) % 16 != 0`.
 
 ## 3. Signer secrets
 
-From a 32-byte seed, `n` anchors, `k` choices, depth `d`, account number:
+Start with a 32-byte seed, an account number, `n` anchors, `k`
+choices per address and depth `d`. Derive the account secret first.
+The public anchor seeds never enter the secret seed derivation.
 
 | Value | Derivation |
 |---|---|
@@ -74,36 +94,50 @@ From a 32-byte seed, `n` anchors, `k` choices, depth `d`, account number:
 | anchor `sk_seed_t`, `sk_prf_t` | `sk_t[0:16]`, `sk_t[16:32]` (W16 anchors) |
 | anchor `pkseed_t` | `prf(C, "pkseed", u32(t))[:16]` |
 
-Parameter rules: seed is 32 bytes, `K` is a power of two, `1 <= K <= N`, `1 <= d <= 252`. The
-verifier accepts at most 10 levels, so `K <= 1024`. The secret seeds never depend on the public
-`pkseed_t`. A W16 signature starts with its leaf height, at least `255 - d`. With `d <= 252` that
-byte is at least 3, so the native verifier never takes it for the W256 kind byte `0x02` ("Anchor
-parameter sets"). The draft allows deeper trees.
+Choose a power of two for `K` with `1 <= K <= N`. The verifier
+allows at most ten levels (`K <= 1024`). The account encoding also
+has to fit `K` in a byte.
+
+The draft allows deeper trees, but the lab limits depth to
+`1 <= d <= 252`. A W16 signature starts with a leaf height of at
+least `255 - d`. Keeping that byte at 3 or above lets the native
+verifier distinguish it from the W256 marker `0x02`.
 
 ## 4. Anchor (stateful signature)
 
-An anchor is a SHRINCS stateful key on its own: `pkseed || zeros(16) || T`, with `T` the root of an
-unbalanced FXMSS tree (UXMSS, shape `0`) of depth `d`, so `d + 1` one-time WOTS+C leaves. It is
-built, signed and verified with the SHRINCS reference code, `hdshrincs/vendor/shrincs.py`
-(bitcoin/bips#2407 at `7bfbd44`). The W256 lab set is in "Anchor parameter sets".
+An anchor uses the stateful half of SHRINCS. Its public key is
+`pkseed || zeros(16) || T`, where `T` is the root of an unbalanced
+FXMSS tree (UXMSS, shape `0`). Depth `d` gives `d + 1` one-time
+WOTS+C leaves.
 
-- Root: `T = fxmss_node(sk_seed, 0, FXMSS_HEIGHT, pkseed, 0, d)`.
-- Signature `q = 0..d` (the state counter): `pool.sign_stateful`. It is the stateful branch of the
-  draft's `shrincs_sign` for that key, with `state_ctr = q`, `sl_root = zeros(16)` and context
-  `CTX`, step by step: leaf selection with `shrincs_sf_leaf_select`, the bound message
-  `0x00 || len(CTX) || CTX || zeros(16) || msg`, `R = PRF_msg_sf(...)`, the root-bound
-  `H_msg_sf(R, pkseed, T, ...)`, `fxmss_sign`, header. The key is not `shrincs_keygen` output, so the
-  wrapper exists to keep the stateless branch out. Its output equals `shrincs_sign` for the same
-  secret key bytes (tested on every leaf).
-- Verification: `pool.anchor_verify`, which is the draft's `shrincs_verify(msg, sig, CTX,
-  pkseed || zeros(16) || T)`, unchanged. It needs `T`, which `H_msg_sf` takes as an input.
-- The tree leans left. Signature `q < d` uses the leaf at height `254 - q`, index 1. The last one,
-  `q = d`, uses the leaf at height `255 - d`, index 0.
-- A signature after the last leaf raises an error.
+For W16, the [reference implementation](../hdshrincs/vendor/shrincs.py)
+from bitcoin/bips#2407 at `7bfbd44` builds, signs and verifies the
+tree. See [anchor parameter sets](#anchor-parameter-sets) for W256.
 
-Stateful signature layout, `q`-th signature. Leaf depth `t = min(q + 1, d)`: `q + 1` for `q < d`, `d`
-for the last leaf. Size `531 + ceil(min(t, 64) / 8) + 16t`. For `t <= 8` the leaf index is one byte and the size
-is `532 + 16t`: 548 + 16q for `q < d`, 580 for the last of depth 3. Offsets below are for `t <= 8`.
+Compute `T = fxmss_node(sk_seed, 0, FXMSS_HEIGHT, pkseed, 0, d)`.
+The tree leans left. For counter `q < d` the signer uses index 1
+at height `254 - q`. At `q = d` it uses index 0 at height `255 - d`.
+Any further attempt raises an error.
+
+Because `shrincs_keygen` always produces both roots, the wrapper
+`pool.sign_stateful` runs just the stateful branch of `shrincs_sign`
+with `state_ctr = q`, `sl_root = zeros(16)` and context `CTX`.
+
+1. Select the leaf with `shrincs_sf_leaf_select`.
+2. Form `0x00 || len(CTX) || CTX || zeros(16) || msg`.
+3. Compute `R = PRF_msg_sf(...)` and `H_msg_sf(R, pkseed, T, ...)`.
+4. Call `fxmss_sign` and add the header.
+
+Tests compare every leaf with `shrincs_sign` on the same secret
+key bytes. For verification, `pool.anchor_verify` calls the draft's
+`shrincs_verify(msg, sig, CTX, pkseed || zeros(16) || T)` unchanged.
+The verifier needs `T` before it can compute `H_msg_sf`.
+
+For signature `q`, let `t = min(q + 1, d)` be the leaf depth.
+The signature takes `531 + ceil(min(t, 64) / 8) + 16t` bytes.
+The offsets below assume `t <= 8`, so the leaf index fits in one
+byte and the total simplifies to `532 + 16t`. At depth three
+the four signatures take 548, 564, 580 and 580 bytes.
 
 | Offset | Length | Field |
 |---:|---:|---|
@@ -116,7 +150,8 @@ is `532 + 16t`: 548 + 16q for `q < d`, 580 for the last of depth 3. Offsets belo
 
 ## 5. Address derivation
 
-Input: view key, index `i`. No signer needed.
+The watch-only wallet needs the view key and address index `i`.
+It can perform every step locally.
 
 1. `salt = prf(C, "salt", u32(i))[:16]`.
 2. `blind_j = prf(C, "blind", u32(i), [j])[:16]` for `j = 0..K-1`.
@@ -133,11 +168,12 @@ Input: view key, index `i`. No signer needed.
 
 ## 6. Fast witness
 
-`levels = log2(K)`. Total length: `3 + 64 + (532 + 16t) + 16(levels + 1)` for w = 16, with leaf
-depth `t = min(q + 1, d) <= 8`, where the leaf index is one byte (section 4 has the general
-signature size). For w = 256 replace 532 with 276 (see "Anchor parameter sets").
+Let `levels = log2(K)`. For W16 with `t = min(q + 1, d) <= 8`,
+the leaf index takes one byte and the whole witness takes
+`3 + 64 + (532 + 16t) + 16(levels + 1)` bytes. For deeper leaves,
+use the signature size in section 4. For W256 replace 532 with 276.
 
-Layout for w = 16, `K = 8`, first signature (`q = 0`):
+The table follows the first W16 signature (`q = 0`) with `K = 8`.
 
 | Offset | Length | Field |
 |---:|---:|---|
@@ -153,13 +189,15 @@ Layout for w = 16, `K = 8`, first signature (`q = 0`):
 | 663 | 16 | `fb_leaf` |
 | **Total** | **679** | |
 
-The anchor root is sent because the draft's message hash takes it as an input: the verifier must
-know it before it can check the signature.
+The witness includes the anchor root because the verifier needs
+it to compute the draft's message hash.
 
-Each fee bump on the same address signs with the anchor's next leaf, one auth node deeper: +16
-bytes. Exceptions: the last leaf sits as deep as the one before it (+0), and a step to leaf depth
-9, 17, ..., 57 adds a leaf-index byte (+17). Section 4 has the general size. At depth three,
-successive native witnesses at K = 8 use 679, 695, 711 and 711 bytes.
+A fee bump uses the next leaf of the same anchor. Usually the
+path grows by one node (16 bytes), with two exceptions. Moving
+to depth 9, 17, …, 57 adds a leaf-index byte too, for 17 bytes
+in all. Moving to the final leaf adds nothing because the last
+two leaves sit at the same depth. At depth three and `K = 8` the
+successive native witnesses take 679, 695, 711 and 711 bytes.
 
 ## 7. Fallback witness
 
@@ -172,14 +210,16 @@ successive native witnesses at K = 8 use 679, 695, 711 and 711 bytes.
 | 49 | 4,346 | proof |
 | **Total** | **4,395** | |
 
-The opening is 49 bytes (`pool.OPENING`).
+The first 49 bytes form the opening (`pool.OPENING`). The rest
+proves that one secret 16-byte value `a` accounts for every public
+pair `(x_j, y_j)`. Each `x_j` is the address salt. Compute
+`R = F(INNER, a)` once, then require `y_j = F(x_j, R)` for every `j`.
 
-The proof is for the relation: public pairs `(x_j, y_j)`, secret 16-byte `a`, with
-`R = F(INNER, a)` and `y_j = F(x_j, R)` for every `j`. For an address, `x_j` is its salt. Measured
-size is `3642 + 704n` bytes for `n` pairs sharing one authority. Here `n = 1`. The witness inside
-the proof is `96 + 64n` bytes. The 48-byte library header is not sent. The verifier rebuilds it
-from the circuit and the parameter set. The verifier rejects a proof whose length is not exactly
-`3642 + 704n`.
+For `n` pairs the prover uses `96 + 64n` bytes of private witness
+data. The transmitted proof takes exactly `3642 + 704n` bytes.
+The verifier rejects any other length and reconstructs the omitted
+48-byte library header from the circuit and parameter set. The
+single-input example above uses `n = 1`.
 
 Proof context (Fiat-Shamir): `TAG || "fallback/" || [n] || D_1 .. D_n || msg`
 (`pool._fallback_context`). The engine hashes
@@ -192,7 +232,8 @@ Proof context (Fiat-Shamir): `TAG || "fallback/" || [n] || D_1 .. D_n || msg`
 
 ### 8.1 Fast path: `verify(dest, msg, wit)`
 
-No view key, no pool, no index.
+The verifier can check the spend from the destination, message
+and witness alone.
 
 1. Reject if `len(dest) != 32`, `len(wit) < 67`, or `wit[0] != FAST`.
 2. `j = wit[1]`, `levels = wit[2]`. Reject if `levels > 10`, `j >> levels != 0`, or
@@ -247,31 +288,52 @@ fallback inputs of one wallet.
 
 ## 9. Signer state rules
 
-| Rule | Reason |
-|---|---|
-| One anchor serves one address. | A root revealed twice links the two spends. Any `N+1` fast spends share an anchor. |
-| Rule A: a new address takes its anchor as a function of the set of its pick indices, the set of assigned anchors and fresh coins. The prototype picks uniformly among the unassigned picks. | Never by leaf position: a "first free" rule makes `j = 0` likely in a fresh wallet and unlikely in a used one, which leaks pool occupancy. Never by anchor contents: a rule such as "smallest unused pkseed" orders the revealed seeds. Test: `test_revealed_position_is_uniform`. |
-| A caller may pass `anchor=` to follow its own plan. | The plan must obey Rule A. |
-| A fee bump reuses the address's anchor and signs with its next leaf. | The anchor is already linked to the address. The last two leaves have equal path length. |
-| An anchor with `d + 1` leaves allows `d + 1` signatures. | The next one raises an error. |
-| An address with no free pick must use the fallback. | `spend` raises `LookupError`. |
-| After a restore from seed alone (`Signer(..., restored=True)`), the fast path is disabled. | Used leaves are not in the seed. Reusing a leaf is unsafe. Only `spend_fallback` and `spend_fallback_batch` work. |
-| A new pool after restore needs randomness that is not in the seed. | Generating a new pool is not implemented. A new account number from the same seed is safe only if it never signed on any device. |
-| A signer made from an old copy of the state is a restored signer. | Leaves used after the copy was taken are unknown to it. A monotonic counter detects the old copy (section 9.1). |
-| One signing device per seed. | Two devices do not share state. |
-| A leaf is recorded as used, durably, before any signing code runs (section 9.1). | A crash between signing and recording would let the next start sign with the same leaf. |
+An anchor stays with the first address that uses it. Revealing
+the same root for a second address would link the two spends.
+This limits the fast path to `N` distinct addresses, even if some
+anchors still have unused leaves.
+
+**Rule A.** To assign an anchor, the signer may use the set of
+candidate indices, the set of assigned anchors and fresh randomness.
+The prototype picks uniformly among free candidates. Callers that
+supply `anchor=` must follow the same rule.
+
+Why restrict the choice? Always taking the first free candidate
+would reveal position `j = 0` often in a new wallet and less often
+as the pool fills. Picking the smallest unused `pkseed` would impose
+an order on the revealed seeds. See `test_revealed_position_is_uniform`.
+
+- A fee bump uses the next leaf on the same anchor. The last two
+  leaves have equal path lengths. After `d + 1` signatures, the
+  next fast attempt raises an error.
+- If a new address has no free candidate, `spend` raises `LookupError`.
+- After `Signer(..., restored=True)` the native signer can only use
+  `spend_fallback` and `spend_fallback_batch`. Treat an old copy of
+  the signing record the same way. It can't tell you which leaves
+  the signer used after the copy was made.
+
+Keep one signing device per seed. Independent devices can't see
+each other's reservations. After losing state, a new pool needs
+fresh randomness. The prototype has no operation to generate a
+fresh pool on restore. A new account number with the same seed
+would be safe only if no device had ever signed for that account.
 
 ### 9.1 Signing state
 
-Source: `hdshrincs/state.py`. Tests: `tests/test_state.py`.
+The draft requires the signer to persist its counter before
+returning a signature and record exhaustion before signing with
+the last leaf (bitcoin/bips#2407 at `7bfbd44`, `bip-XXXX.md`
+lines 2992–2998 and `bip-XXXX/docs/state.md`).
 
-The SHRINCS draft requires its counter to be persisted before a signature is returned, and exhaustion
-to be recorded before the last leaf signs (bitcoin/bips#2407 at `7bfbd44`, `bip-XXXX.md`
-L2992-2998, and `bip-XXXX/docs/state.md`). HD-SHRINCS keeps more: the anchor of each address that has
-spent, and the next leaf of each anchor. `Signer(..., store=, counter=, create=)` keeps them in a
-`state.Ledger`.
+HD-SHRINCS saves each reservation **before signing starts**. A
+crash after reservation can cost an unused leaf. Reversing the
+order could let a restarted signer use the same leaf twice.
 
-Record, rewritten whole on every reservation:
+`Signer(..., store=, counter=, create=)` uses a
+[state.Ledger](../hdshrincs/state.py) to track the anchor for each
+assigned address and the next leaf of each anchor. Each reservation
+rewrites the whole record. The [state tests](../tests/test_state.py)
+cover startup, reservations and restarts.
 
 ```
 body = canonical JSON (sorted keys, no spaces) of
@@ -292,23 +354,31 @@ All signers using the same anchors must share one store. The fallback root is
 excluded from `pool_id` so installing or removing the proof engine leaves the
 hash-only wallet's assignments and counters intact.
 
-Fast spend, under the signer's lock and the store's exclusive lock (`FileStore`: `flock` on
-`path + ".lock"`):
+#### Reserving a leaf
 
-1. Read the record again. The one last read or written: go on, unless the counter is ahead of its
-   `seq`: another signer on the same counter wrote since, and the record was put back. A newer
-   valid record of this pool, written by another signer on the same store: adopt it, unless its
-   `seq` is below the counter. Missing, older, the same `seq` with other contents, or below the
-   counter: refuse, fast path off.
-2. Pick the anchor (Rule A, or the address's own) and its next leaf `q`. `q > d`: exhausted, refuse.
-3. Write the record with the address assigned and `next = q + 1`, then advance the counter to `seq`
-   if there is one. Only then sign with leaf `q`, still under both locks: no two signatures run at
-   once, as the draft requires (`bip-XXXX.md` L2991).
-4. A failed write, or one whose outcome is unknown, turns the fast path off for this signer
-   (`LookupError`). The store holds the old record or the new one; either is safe, because leaf `q`
-   has signed nothing. A leaf that was recorded stays used, whether or not a signature came out.
+Hold both the signer's lock and the store's exclusive lock
+throughout the following steps. On POSIX, `FileStore` uses
+`flock` on `path + ".lock"`.
 
-Start:
+1. Reread the record. Continue with the last known record or
+   adopt a newer valid record for this pool. Disable fast signing
+   if the record is missing, older, or different at the same `seq`.
+   Check the external counter even if the record looks unchanged.
+   If `seq` trails the counter, refuse the record.
+2. Reuse the address's anchor or choose one under Rule A. Read its
+   next leaf `q`. If `q > d`, the anchor is exhausted.
+3. Write the assignment and `next = q + 1`, then advance the
+   external counter to the new `seq` if present.
+4. Only after those steps succeed, sign with leaf `q`. Keeping both
+   locks until signing finishes prevents concurrent signatures as
+   required by the draft (`bip-XXXX.md` line 2991).
+
+If the write fails or its outcome is uncertain, this signer disables
+fast signing (`LookupError`). Either the old or the new record is
+safe because the signer never used leaf `q`. Once a reservation
+has been recorded, it stands even if no signature came out.
+
+#### Starting the signer
 
 | Store | Result |
 |---|---|
@@ -320,40 +390,52 @@ Start:
 | No store, `create=True` | New wallet whose record lives in memory for the life of the object: tests and examples. |
 | `restored=True` | Fast path off, whatever the store holds. |
 
-`state.FileStore` writes a temporary file in the same directory, fsyncs it, renames it over the old
-record and fsyncs the directory (POSIX). Several signer processes may share one file: step 1 keeps
-them consistent. A plain file is not rollback-resistant: a copy restored from a backup while no
-signer runs passes authentication. `counter` is the hook for a monotonic counter outside the file (a TPM NV
-counter, a secure element), with `read()` and `advance(value)`. `MemoryCounter` and `MemoryStore` are
-for tests. `create=True` on a seed that has signed before starts every anchor at leaf 0 again: it is
-for a new wallet only.
+On POSIX, `state.FileStore` writes a temporary file in the same
+directory, calls `fsync` on it, renames it over the old record and
+calls `fsync` on the directory. Several processes can share one file
+because each rereads it under the lock.
+
+An old backup still has a valid authentication tag. If you restore
+one while no signer is running, the file alone can't detect the
+rollback. The `counter` hook accepts an external monotonic counter
+with `read()` and `advance(value)`, such as a TPM NV counter or a
+secure element. `MemoryCounter` and `MemoryStore` are for tests.
+
+**Use `create=True` only for a new wallet.** Starting over with a
+used seed and an empty store resets every anchor to leaf 0.
 
 ## 10. Deviations from the SHRINCS draft
 
-- None in the default (W16) anchor signature: it is made and checked with the draft's reference
-  code. The key has `sl_root = zeros(16)` and is not `shrincs_keygen` output (see below).
-- The W256 set is not in the draft. Its tree, hashing and message hash are this repo's own.
-- The native witness carries the anchor root, 16 bytes more than a design that recomputes it.
-- There is no SHRINCS stateless part in the anchor. The stateless path is replaced by the proof-based
-  fallback.
-- Anchors are independent small trees, one per pool entry, not one SHRINCS key.
-- In the P2MR encoding an option-leaf key has `sl_root = zeros(16)`. The draft describes disabling
-  only the stateful part. Keys are not `shrincs_keygen` output.
+The default W16 anchor uses the draft reference code for signing
+and verification. The differences lie in how the wallet makes and
+uses the keys.
+
+- Each pool entry has an independent stateful tree. Its key sets
+  `sl_root = zeros(16)`. The draft describes disabling only the
+  stateful part, and `shrincs_keygen` always produces both roots.
+  This question also applies to the P2MR option leaves.
+- The native format carries the anchor root in the witness, adding
+  16 bytes over a design that could recompute it. A proof handles
+  fallback separately from the anchors.
+- W256 uses a different tree, hashing rules and message hash.
 
 ## Anchor parameter sets
 
-The anchor one-time signature (WOTS+C) has two parameter sets. `Signer(..., wots=pool.W256)` selects
-the second. The default is `W16`, the SHRINCS draft's stateful signature made with its reference code
-(section 4). W256 is this repo's lab code: `Wots`, `W256`, `WOTS`, `LabAnchor` and
-`anchor_root_from_sig` in `hdshrincs/pool.py`.
+The signer defaults to W16, the draft's stateful signature from
+section 4. To try the experimental WOTS+C variant, pass
+`Signer(..., wots=pool.W256)`. Its implementation lives in
+[pool.py](../hdshrincs/pool.py) under `Wots`, `W256`, `WOTS`,
+`LabAnchor` and `anchor_root_from_sig`.
 
-W256 is a different signature scheme, not a SHRINCS parameter set. The SHRINCS draft fixes
-`WOTS_C_CHAIN_BITS = 4` and reads the first signature byte as a leaf height, not as a parameter
-selector, so no SHRINCS verifier accepts a W256 signature. Choosing W256 in a wallet cannot make it
-valid under the draft. On-chain use needs rules of its own: a separately specified and activated
-CHECKSIGMUX scheme flag, or an amendment to the draft before it is deployed. Either must specify
-the encoding, the domain separation and the verification cost, and review the security of the
-parameter set. It is the second option, after the proof fallback, that needs rules beyond SHRINCS.
+**W256 requires its own verification rules.** The SHRINCS draft
+fixes `WOTS_C_CHAIN_BITS = 4` and interprets the first signature
+byte as a leaf height. A draft verifier won't accept W256.
+
+On-chain use would require either a separate, active CHECKSIGMUX
+flag or a change to the draft before deployment. Both routes need
+a security review of the parameters and rules for the encoding,
+domain separation and verification cost. The proof fallback also
+needs rules beyond SHRINCS.
 
 | | `W16` (default) | `W256` |
 |---|---:|---:|
@@ -429,20 +511,33 @@ anchors and different addresses.
 
 ## P2MR encoding (lab-v1)
 
-Source: `hdshrincs/p2mr.py`. Tests: `tests/test_p2mr.py`. Example: `examples/05_p2mr.py`.
+The [P2MR implementation](../hdshrincs/p2mr.py) expresses the
+spending choices in a BIP 360 script tree (draft v0.13.0).
+This encoding is separate from the native format in sections 5–8.
+The prototype matches two script templates without running a full
+script interpreter. See the
+[tests](../tests/test_p2mr.py) and [example](../examples/05_p2mr.py)
+for the scripts it recognizes.
 
-The same address, expressed as a BIP 360 (draft v0.13.0) script tree. Key leaves follow
-[CHECKSIGMUX](https://github.com/pqc-workgroup/CHECKSIGMUX) (commit `81bcdb2`): leaf version `0xC2`,
-where `OP_CHECKSIG` takes a public key `flag || pubkey_data` and the flag names the signature
-scheme. CHECKSIGMUX assigns no flags yet, so the two used here are HYPOTHETICAL placeholders:
-`FLAG_SHRINCS = 0x01` for the draft's SHRINCS and `FLAG_W256 = 0xFE` for the lab `W256` anchors
-(their own scheme, see "Anchor parameter sets"). They avoid `0x02`, which a companion draft in the
-same CHECKSIGMUX commit proposes for BIP 340 Schnorr. Under CHECKSIGMUX a key with an undefined flag
-succeeds unconditionally on any non-empty signature, so until a SHRINCS flag is defined and active,
-these key leaves would be anyone-can-spend. They must not hold funds. The proof leaf keeps leaf version `0xC0` and the
-HYPOTHETICAL `OP_CHECKHDPROOF` (`0xBC`) in a BIP 342 OP_SUCCESS slot. The verifier here is a template
-matcher, not a script interpreter. This encoding is separate from the native format in sections 5
-to 8.
+Key leaves use version `0xC2` from
+[CHECKSIGMUX](https://github.com/pqc-workgroup/CHECKSIGMUX)
+(commit `81bcdb2`). The first byte of `flag || pubkey_data` tells
+`OP_CHECKSIG` which signature scheme to use. The proposal assigns
+no flags yet, so the lab uses two placeholders.
+
+| Constant | Byte | Scheme |
+|---|---|---|
+| `FLAG_SHRINCS` | `0x01` | Draft SHRINCS |
+| `FLAG_W256` | `0xFE` | Experimental W256 anchors |
+
+A companion draft at the same commit proposes `0x02` for BIP 340
+Schnorr, so the lab avoids it. **Never fund these outputs.** Under
+CHECKSIGMUX, any non-empty signature succeeds for an undefined flag.
+Until the relevant flag is defined and active, anyone could spend
+through these leaves.
+
+The proof leaf uses version `0xC0` and the hypothetical opcode
+`OP_CHECKHDPROOF` (`0xBC`) in a BIP 342 OP_SUCCESS slot.
 
 ### Leaf scripts
 
@@ -549,18 +644,25 @@ For both P2MR variants the signer checks that address `i` matches the scriptPubK
 of `txc.spent[txc.index]`. A mismatch raises `ValueError` before the signer reserves
 a leaf, signs a message or generates a fallback proof.
 
-- Fast: `spend(signer, i, txc, anchor=None, hash_type=SIGHASH_ALL)`. An invalid `hash_type`, or
-  `SIGHASH_SINGLE` without a matching output, raises `ValueError` before any anchor is taken. Then
-  `signer._sign_fast` picks the anchor (same rule as `Signer.spend`, section 9), records its next
-  leaf `q` as used, and only then signs `key_sighash` with it (`Anchor.sign_at`), all in one turn
-  of the state ledger (section 9.1). Signature `= sign_at(q, key_sighash) || hash_type`. Stack
-  `[signature, script, control]`.
-- Fallback: proof `= zk.prove([(x, y)], authority, context)` with the proof-leaf context above.
-  Stack `[proof, script, control]`. Needs `./build.sh`.
+For a fast spend, call
+`spend(signer, i, txc, anchor=None, hash_type=SIGHASH_ALL)`.
+
+1. Reject an invalid `hash_type` or `SIGHASH_SINGLE` without a
+   matching output. Both raise `ValueError` before reservation.
+2. In one ledger operation, `signer._sign_fast` picks the anchor
+   under section 9, records leaf `q` as used, then calls
+   `Anchor.sign_at` on `key_sighash`.
+3. Append the hash type to get
+   `signature = sign_at(q, key_sighash) || hash_type`. Return
+   `[signature, script, control]`.
+
+For the proof fallback, run `./build.sh` first. The signer calls
+`zk.prove([(x, y)], authority, context)` with the proof-leaf
+context above and returns `[proof, script, control]`.
 
 ### Verifier: `verify(script_pubkey, txc, stack, sigops_cost=SIGOPS_COST)`
 
-No view key. Steps:
+The verifier checks the following conditions without a view key.
 
 1. `script_pubkey` is 34 bytes, `0x52 0x20 <program>`, and it is the output that input
    `txc.index` spends.
@@ -596,19 +698,23 @@ compatible.
 
 ## Hash-only mode on P2MR
 
-Source: `hdshrincs/hashonly.py`, `hdshrincs/stateless.py` (the draft's stateless signature, through
-`hdshrincs/vendor/shrincs.py`). Tests: `tests/test_hashonly.py`. Example: `examples/06_hash_only.py`.
+The [hash-only wallet](../hdshrincs/hashonly.py) replaces the
+proof leaf with a SHRINCS fallback key. This changes the root and
+the address. The option leaves, tree structure, hashing rules,
+signed message format and fast witness stay the same.
 
-The same P2MR tree layout as above uses a SHRINCS fallback key. This changes the root and address.
-Only CHECKSIGMUX with a SHRINCS scheme flag (HYPOTHETICAL) is needed. No proof, no AES, no
-`OP_CHECKHDPROOF`. The verifier is `p2mr.verify`, which hands SHRINCS signatures of either kind to
-the draft's `shrincs_verify`. Option leaves, tree, hashing, the signed message and the fast witness
-are as in "P2MR encoding (lab-v1)".
+This variant needs P2MR and a hypothetical CHECKSIGMUX flag for
+SHRINCS. It uses neither AES nor `OP_CHECKHDPROOF`. The
+[stateless wrapper](../hdshrincs/stateless.py) calls the
+[reference code](../hdshrincs/vendor/shrincs.py), and `p2mr.verify`
+passes both kinds of SHRINCS signature to `shrincs_verify`.
+See [example 06](../examples/06_hash_only.py) and the
+[hash-only tests](../tests/test_hashonly.py).
 
 ### View key
 
-`hashonly.View.encode()`. Big-endian counts. `N` is the number of anchors, `M` the number of
-stateless keys.
+`hashonly.View.encode()` writes two big-endian counts. `N` counts
+anchors and `M` counts stateless keys.
 
 | Offset | Length | Field |
 |---:|---:|---|
@@ -666,28 +772,32 @@ depth 1.
 
 ### Key leaf dispatch
 
-For a key leaf as in "P2MR encoding", step 5 of the verifier, with `pk_seed = script[20:36]`,
-`sl_root = script[36:52]`, `sf_root = script[52:68]`, `sig_data` the signature without its
-`hash_type` byte, and `signed = key_sighash`:
+At step 5 of P2MR verification, read `pk_seed = script[20:36]`,
+`sl_root = script[36:52]` and `sf_root = script[52:68]`. Strip the
+final `hash_type` byte to get `sig_data`. Set `signed = key_sighash`.
 
 | Flag | Kind | Check |
 |---|---|---|
 | `FLAG_W256` | W256 lab anchor | the root recomputed from `sig_data` must equal `sf_root` |
 | `FLAG_SHRINCS` | SHRINCS | the draft's `shrincs_verify(signed, sig_data, CTX, pk_seed \|\| sl_root \|\| sf_root)`, unchanged |
 
-`shrincs_verify` reads `0xFF` as a stateless signature, checked against `sl_root`, and any other
-first byte as a stateful one, checked against `sf_root`. It prepends the stateful-root slot to the
-message of a stateless signature. In the fallback leaf that slot holds `zeros(16)`, so
-the stateless signature signs `zeros(16) || key_sighash`. An option leaf accepts a stateless signature
-only if its recomputed root is `zeros(16)`, and a fallback leaf accepts a stateful signature only
-if its recomputed root is `zeros(16)`. Either is a 128-bit hash search with one target per seed.
+A first signature byte of `0xFF` tells `shrincs_verify` to check
+the stateless root (`sl_root`). Any other first byte selects the
+stateful root (`sf_root`).
+
+For a stateless signature on an option leaf, the recomputed root
+would have to equal `zeros(16)`. The same holds for a stateful
+signature on a fallback leaf. Each case amounts to a 128-bit hash
+search with one target per seed.
 
 ### Message covered by the stateless signature
 
-`zeros(16) || key_sighash`, with `key_sighash` the BIP 342 message of "P2MR encoding" for the
-fallback leaf (leaf version `0xC2`, `key_version = FLAG_SHRINCS`). 16 + 32 = 48 bytes, inside the
-draft's context prefix. The first 16 bytes are the stateful-root slot, which is the constant. The blind is not
-signed; it is bound by the leaf hash.
+The draft prepends the stateful root to the message. In a fallback
+leaf that slot is zero, so the signer covers
+`zeros(16) || key_sighash` inside the draft's context prefix.
+Those 48 bytes consist of the 16-byte constant and the 32-byte
+BIP 342 digest for the fallback leaf (version `0xC2`,
+`key_version = FLAG_SHRINCS`). The leaf hash binds the blind.
 
 ### Witness
 
@@ -770,16 +880,24 @@ pk_seed_m || root_m || zeros(16))`, unchanged. It prepends the stateful-root slo
 | BIP39 seed (64 bytes) | `PBKDF2-HMAC-SHA512(password = sentence, salt, 2048 rounds, 64 bytes)`. This is BIP39 unchanged. |
 | Wallet seed (32 bytes) | `HMAC-SHA512(key = "HD-SHRINCS seed", msg = BIP39 seed)[0:32]` |
 
-- The wallet seed is the `seed` argument of `pool.Signer` and `hashonly.Signer`.
-- BIP32 computes `HMAC-SHA512(key = "Bitcoin seed", msg = BIP39 seed)` at the same place. The keys
-  differ, so the two outputs are unrelated.
-- The checksum in the last word is not checked. That needs the word list, which is not shipped.
-- Test vector: the words `abandon` x 11 + `about`, no passphrase, give the wallet seed
-  `307e29c939c7a7a2919acdeceeedb4f7645fdd9f47a8fb99ddf146458299fd49`.
-- The account key binds `account`, `N`, `K`, `depth` and the anchor parameter set (section 3). A
-  restore with a different value gives a different wallet. `M` is not bound: a different `M`
-  moves only the addresses whose stateless key index changes.
-- A restore passes `restored=True`. `spend` then raises `LookupError`. Section 9 has the rules.
+Pass the 32-byte result as `seed` to `pool.Signer` or
+`hashonly.Signer`. At the same step BIP32 computes
+`HMAC-SHA512(key = "Bitcoin seed", msg = BIP39 seed)`.
+The different labels separate the two derivations.
+
+The prototype ships without a word list, so it can't check the
+checksum in the last word. For the public test vector, use
+`abandon` eleven times followed by `about`, with no passphrase.
+The wallet seed should be
+`307e29c939c7a7a2919acdeceeedb4f7645fdd9f47a8fb99ddf146458299fd49`.
+
+Keep the original `account`, `N`, `K`, `depth` and anchor parameter
+set. Changing any of them changes the account key (section 3).
+A wrong `M` is harder to spot. It leaves the account key intact
+and changes only addresses whose stateless key index moves.
+
+On [restore](RECOVERY.md), set `restored=True`. As described in
+section 9, `spend` will then raise `LookupError`.
 
 ## Changes within lab-v1
 
