@@ -122,16 +122,16 @@ class Persistence(unittest.TestCase):
 
     def test_hashonly_restart_across_proof_engines(self):
         # Exercise the switch even on CI, where the C library is absent.
-        engine = pool.zk or Mock(f=Mock(return_value=bytes(16)))
+        engine = pool.proof_engine() or Mock(f=Mock(return_value=bytes(16)))
         store = state.FileStore(self.path)
         params = dict(n=4, k=2, depth=2, m=1, store=store)
-        with patch.object(pool, "zk", None):
+        with patch.object(pool, "proof_engine", return_value=None):
             cold = ho.Signer(SEED, create=True, **params)
             spk = cold.view.script_pubkey(0)
             cold.spend(0, p2mr_txc(spk))
             anchor = cold.pool.anchor_of(0)
         for q, backend in enumerate((engine, None), start=1):
-            with patch.object(pool, "zk", backend):
+            with patch.object(pool, "proof_engine", return_value=backend):
                 again = ho.Signer(SEED, **params)
                 self.assertEqual(again.view.encode(), cold.view.encode())
                 self.assertEqual(again.view.script_pubkey(0), spk)

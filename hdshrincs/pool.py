@@ -23,17 +23,13 @@ fallback spend = open the fallback leaf and prove knowledge of the authority
          the fast path still runs, with a SHA-256 stand-in for F.
 """
 from dataclasses import dataclass, field
+from functools import cache
 import hashlib
 import hmac
 import secrets
 
 from . import state
 from .vendor import shrincs as ref
-
-try:
-    from .zk import engine as zk
-except OSError:             # proof library not built
-    zk = None
 
 TAG = b"shrincs-hd-pool/lab-v1/"
 FAST, FALLBACK = b"\x00", b"\x01"
@@ -268,10 +264,21 @@ def anchor_root_from_sig(sig, pkseed, msg):
 
 # ------------------------------------------------------------- addresses ---
 
+@cache
+def proof_engine():
+    """Load the optional native library on first use by a lab format."""
+    try:
+        from .zk import engine
+    except OSError:
+        return None
+    return engine
+
+
 def F(x, r):
     """Fallback one-way step: AES128_x(r) XOR r, the function the proof covers.
     The public key x is the address salt, so the opening does not carry it.
     Addresses differ between the real F and the stand-in."""
+    zk = proof_engine()
     return zk.f(x, r) if zk else h16(b"Fzk", x, r)
 
 
@@ -326,11 +333,16 @@ class View:
                 out.append(a)
         return out
 
-    def parts(self, i):
-        salt = prf(self.chain, b"salt", u32(i))[:16]
+    def options(self, i):
+        """Candidate indices and their per-address blinds for either format."""
         blinds = [prf(self.chain, b"blind", u32(i), bytes([j]))[:16]
                   for j in range(self.k)]
-        picks = self.picks(i)
+        return self.picks(i), blinds
+
+    def parts(self, i):
+        """Construct the native address, including its proof fallback."""
+        salt = prf(self.chain, b"salt", u32(i))[:16]
+        picks, blinds = self.options(i)
         leaves = [_leaf(salt, j, self.pkseed(a), self.anchors[a], blinds[j])
                   for j, a in enumerate(picks)]
         y = F(salt, self.fb_root)
@@ -396,6 +408,7 @@ def _fallback_context(dests, msg):
 def verify_fallback_batch(dests, msg, openings, proof):
     """One proof for several destinations of the same wallet. Every opening is
     checked against its destination, then the proof against all of them."""
+    zk = proof_engine()
     if zk is None:
         raise RuntimeError("run ./build.sh first")
     if not 1 <= len(dests) <= zk.MAX_PAIRS or len(dests) != len(openings):
@@ -410,7 +423,7 @@ def verify_fallback(dest, msg, wit):
     return verify_fallback_batch([dest], msg, [wit[:OPENING]], wit[OPENING:])
 
 
-class Signer:
+class AnchorPool:
     """Cold side. The fast path uses a leaf only after `state.Ledger` has
     recorded it (see hdshrincs/state.py)."""
     def __init__(self, seed, n=64, k=8, depth=3, account=0, restored=False,
@@ -431,8 +444,6 @@ class Signer:
         self._m = prf(seed, b"account", u32(account), u32(n), bytes([k, depth]),
                       b"" if wots is W16 else wots.kind)
         chain = prf(self._m, b"chain")
-        self._authority = prf(self._m, b"authority")[:16]
-        fb_root = F(INNER, self._authority)
         seeds = [prf(chain, b"pkseed", u32(a))[:16] for a in range(n)]
         if wots is W16:
             self._anchors = [Anchor(prf(self._m, b"anchor", u32(a)), seeds[a], depth)
@@ -440,7 +451,8 @@ class Signer:
         else:
             self._anchors = [LabAnchor(prf(self._m, b"anchor", u32(a)), seeds[a], depth,
                                        wots) for a in range(n)]
-        self.view = View(chain, fb_root, k, tuple(a.root for a in self._anchors), wots)
+        roots = tuple(a.root for a in self._anchors)
+        self.view = View(chain, self._fallback_root(), k, roots, wots)
         if restored or (store is None and not create):
             store, create = state.MemoryStore(), False      # empty: fast path off
         elif store is None:
@@ -451,6 +463,10 @@ class Signer:
         if restored:
             self._ledger.error = ("restored from seed, the signing state is lost: "
                                   "use the fallback path")
+
+    def _fallback_root(self):
+        """Hash-only wallets supply a separate stateless script per address."""
+        return DISABLED
 
     def anchor_of(self, i):
         """The anchor address i has spent with, or None."""
@@ -500,6 +516,14 @@ class Signer:
             i, choose, lambda a, q: self._anchors[a].sign_at(q, message(picks.index(a))))
         return picks.index(a), a, sig
 
+
+class Signer(AnchorPool):
+    """Lab signer for the native and P2MR proof formats."""
+
+    def _fallback_root(self):
+        self._authority = prf(self._m, b"authority")[:16]
+        return F(INNER, self._authority)
+
     def spend(self, i, msg, anchor=None):
         """Fast spend. Raises LookupError when the address has no free anchor."""
         salt, picks, blinds, leaves, _, fb_leaf = self.view.parts(i)
@@ -518,6 +542,7 @@ class Signer:
         """Stateless spend of several addresses with one shared proof.
         Returns (openings, proof). The proof links these inputs to each other,
         which spending them in one transaction already does."""
+        zk = proof_engine()
         if zk is None:
             raise RuntimeError("run ./build.sh first")
         openings = [self.fallback_opening(i) for i in indices]

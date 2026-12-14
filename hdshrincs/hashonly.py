@@ -1,7 +1,6 @@
 """Hash-only HD-SHRINCS on P2MR. Research model only.
 
-The same addresses as `p2mr.py`, with a different fallback leaf. Nothing here
-needs the proof, AES or a second opcode. Both leaves are CHECKSIGMUX key
+Both options and fallback use CHECKSIGMUX key
 leaves (leaf version 0xC2) under the SHRINCS scheme flag, which is still
 hypothetical.
 
@@ -19,7 +18,7 @@ m = PRF(C, i) mod M.
 A fast spend is unchanged. A fallback spend is a 5,777-byte stateless
 signature and needs no signing state. It reveals pk_seed_m and the stateless
 root, so two fallback spends link to each other exactly when they use the
-same one of the M keys. A fallback spend never links to a fast spend.
+same one of the M keys. Fast spends reveal a separate anchor key.
 """
 from dataclasses import dataclass
 
@@ -81,8 +80,8 @@ class Signer:
                  wots=pool.W16, store=None, counter=None, create=False):
         if not 1 <= m < 2**16:
             raise ValueError("bad parameters")
-        self.pool = pool.Signer(seed, n, k, depth, account, restored, wots, store, counter,
-                                create)
+        self.pool = pool.AnchorPool(seed, n, k, depth, account, restored, wots,
+                                    store, counter, create)
         base = self.pool.view
         secret = self.pool._m
         self._keys = [
@@ -90,8 +89,7 @@ class Signer:
                           prf(secret, b"sl-prf", u32(t))[:16],
                           prf(base.chain, b"slseed", u32(t))[:16])
             for t in range(m)]
-        self.view = View(pool.View(base.chain, bytes(16), base.k, base.anchors, base.wots),
-                         tuple(key.root for key in self._keys))
+        self.view = View(base, tuple(key.root for key in self._keys))
 
     def spend(self, i, txc, anchor=None, hash_type=btc.SIGHASH_ALL):
         """Fast path, [signature, script, control] for input txc.index of
@@ -110,4 +108,6 @@ class Signer:
         return [sig + bytes([hash_type]), script, p2mr._control(p2mr.MUX_LEAF, [option_root])]
 
 
-verify = p2mr.verify
+def verify(script_pubkey, txc, stack, sigops_cost=p2mr.SIGOPS_COST):
+    """Verify key leaves only. The lab proof verifier lives in p2mr."""
+    return p2mr.verify(script_pubkey, txc, stack, sigops_cost, allow_proof=False)

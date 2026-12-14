@@ -4,15 +4,17 @@ module docstring."""
 import hashlib
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from hdshrincs import bitcoin as btc
+from hdshrincs import hashonly
 from hdshrincs import p2mr
 from hdshrincs import pool
 
 SEED = bytes(range(32))
-NEEDS_ZK = unittest.skipIf(pool.zk is None, "run ./build.sh first")
+NEEDS_ZK = unittest.skipIf(pool.proof_engine() is None, "run ./build.sh first")
 
 
 def flip(b, pos):
@@ -159,7 +161,7 @@ class Checksigmux(unittest.TestCase):
         self.assertEqual(s.free(7)[0], 12)
         st = p2mr.spend(s, 7, c, anchor=12)
         leaf = p2mr.leaf_hash(st[1], p2mr.MUX_LEAF)
-        spk, msg, wit = self.VECTOR[pool.zk is not None]
+        spk, msg, wit = self.VECTOR[pool.proof_engine() is not None]
         self.assertEqual(p2mr.script_pubkey(s.view, 7).hex(), spk)
         self.assertEqual(leaf.hex(),
                          "b20a5b4b3ea9341a13d00574495d2ef29f267650c22f7a7df4ccdaacb0009d8b")
@@ -327,18 +329,14 @@ class FakeZk:
         return proof == FakeZk.prove(pairs, None, context)
 
 
-@unittest.skipIf(pool.zk is not None, "the real engine is tested below")
+@unittest.skipIf(pool.proof_engine() is not None, "the real engine is tested below")
 class FallbackPlumbing(unittest.TestCase):
-    def setUp(self):
-        pool.zk = FakeZk
-
-    def tearDown(self):
-        pool.zk = None
-
-    def test_proof_leaf_message(self):
+    @patch.object(pool, "proof_engine", return_value=FakeZk)
+    def test_proof_leaf_message(self, _engine):
         s = pool.Signer(SEED, n=8, k=8, depth=1, account=12, create=True)
         spk, c = p2mr.script_pubkey(s.view, 2), txc(s.view, 2)
         st = p2mr.spend_fallback(s, 2, c)
+        self.assertFalse(hashonly.verify(spk, c, st))
         self.assertEqual(st[2][0], 0xC1)            # leaf version 0xC0
         self.assertTrue(p2mr.verify(spk, c, st))
         self.assertFalse(p2mr.verify(spk, txc(s.view, 2, b"other"), st))
@@ -351,6 +349,7 @@ class Fallback(unittest.TestCase):
         s = pool.Signer(SEED, account=7, create=True)
         spk, c = p2mr.script_pubkey(s.view, 2), txc(s.view, 2)
         st = p2mr.spend_fallback(s, 2, c)
+        self.assertFalse(hashonly.verify(spk, c, st))
         self.assertTrue(p2mr.verify(spk, c, st))
         self.assertEqual([len(x) for x in st], [4346, 34, 33])
         self.assertEqual(st[2][0], 0xC1)
