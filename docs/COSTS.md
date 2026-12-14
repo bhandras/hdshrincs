@@ -49,6 +49,88 @@ A whole payment, one input and two outputs:
 
 ## How often does the fallback matter?
 
+### What if the signer sends addresses in advance?
+
+A signer can refill an address list whenever it signs. If the wallet runs out
+between signing sessions, it needs another contact to issue a fresh address.
+A view key lets it keep issuing addresses even after the last anchor is taken.
+
+For 1,000 independent SHRINCS addresses, the signer generates 1,000 stateless
+roots. The example pool uses four stateless roots and 64 stateful anchors.
+It saves signer work at setup, but every first spend costs more. A fallback
+also links spends that reveal the same key.
+
+The table assumes 1,000 addresses, a shared network and encoding, an intact
+signing record and one signature per address that spends.
+
+| Strategy | Initial transfer | Refills after setup | Total transferred | First witness |
+|---|---:|---:|---:|---:|
+| Independent roots upfront | 32,000 B | 0 | 32,000 B | 607 B estimated |
+| Independent roots in batches of 64 | 2,048 B | 15 | 32,000 B | 607 B estimated |
+| View key with 64 anchors and 4 fallback keys | 1,125 B | 0 | 1,125 B | 753 B or 5,886 B |
+
+The last batch contains 40 roots. The 15 refills only require extra signer
+contacts when they cannot wait for the next signing session. For rescans,
+keep the issued index range, including gaps. A list also needs the roots
+or access to the signer to regenerate them.
+
+At 36 raw roots the view key uses fewer transfer bytes. Independent keys
+still have the smaller first witness. Even with the same pool, **how many
+addresses spend** matters more for fees than how many the wallet issues.
+
+![Expected witness bytes for two pool sizes and an independent list](first-spends.svg)
+
+Both curves use eight candidates. The dashed line estimates the first
+witness for an independent key. At 100 first spends the mean is about
+2,603 bytes with 64 anchors and 753 with 256 anchors. Increasing the pool
+also increases the initial view key and signer setup work.
+
+### README wallet with 64 anchors
+
+Each row counts the first spend from each of `s` distinct addresses.
+Rates include all fallback requests up to that point. The last column
+uses the model rate before rounding.
+
+| s | Expected fallback | Simulated fallback | Expected mean witness |
+|---:|---:|---:|---:|
+| 20 | 0.00019% | 0.000% | 753.0 B |
+| 32 | 0.01979% | 0.014% | 754.0 B |
+| 50 | 1.08526% | 1.056% | 808.7 B |
+| 64 | 7.10761% | 7.062% | 1,117.8 B |
+| 100 | 36.04764% | 36.049% | 2,603.3 B |
+| 256 | 75.00000% | 75.000% | 4,602.8 B |
+| 512 | 87.50000% | 87.500% | 5,244.4 B |
+| 1,000 | 93.60000% | 93.600% | 5,557.5 B |
+
+For `a` occupied anchors, the next address falls back with probability
+`C(a,K) / C(N,K)`, where `C` counts combinations. This assumes independent,
+uniform sets of distinct candidates and requests chosen independently of
+the sets. A success moves the occupancy from `a` to `a + 1`. A fallback
+leaves it unchanged. Propagate those probabilities from an empty pool.
+For cumulative fallback fraction `r`, the mean is `753 + (5886 - 753) r`
+bytes. The model excludes retries, lost state and spend ordering based
+on candidates. At 1,000 first spends, at least 936 must use fallback
+regardless of the model.
+
+[Example 08](../examples/08_compare.py) computes the distribution and
+checks it against 4,096 simulated wallets using Python 3.12, seed 20261214.
+It samples without replacement within each address and chooses uniformly
+among the free candidates. Zero observed fallbacks at 20 spends still
+allows a small positive probability.
+
+```sh
+python3.12 examples/08_compare.py --plot docs/first-spends.svg --timings
+```
+
+A sample run on arm64 with Python 3.12.13 took 8.34 CPU seconds to generate
+eight independent draft keys and their output roots, 4.64 seconds for the
+64-anchor wallet with four stateless keys, and 0.093 seconds for the
+watch-only wallet to derive 1,000 output scripts. These are separate
+measurements with synthetic seeds. The independent setup sample covers
+eight roots, not a full batch. Timings depend on the machine.
+
+### Larger pool simulation
+
 With 1,024 anchors and eight candidates per address, the [simulation](research/codex/alloc-answer.md#pool-of-1024)
 measured the following cumulative fallback rates for random requests and a uniform
 free choice (policy A). Load counts requests divided by pool size. It includes requests
