@@ -38,7 +38,10 @@ structure Opt (T : Ty) where
   blind : T.Blind
 
 /-- The primitives. `rootFromSig` is the public recomputation of an anchor
-root from a stateful signature. `proofOk` is the fallback proof verifier for
+root from a stateful signature. In the prototype the draft's message hash
+takes the root, so the witness also carries a claimed root, here part of
+`sig`: `rootFromSig` returns it when the draft's verifier accepts the
+signature under it, and `none` otherwise. `proofOk` is the fallback proof verifier for
 the statement (salt, y): the salt is the public AES key of the outer block. -/
 structure Prims (T : Ty) where
   optH : T.Salt → TreeHash (Opt T) T.Dig
@@ -88,7 +91,7 @@ inductive Witness (T : Ty) where
   | fast : FastWit T → Witness T
   | fallback : FbWit T → Witness T
 
-/-- Fast-path verifier. The anchor root is recomputed, never taken from the witness. -/
+/-- Fast-path verifier. The anchor root is the one `rootFromSig` returns. -/
 def verifyFast (P : Prims T) (D : T.Dest) (m : T.Msg) (w : FastWit T) : Prop :=
   ∃ r, P.rootFromSig w.seed D m w.sig = some r ∧
     P.destH w.salt

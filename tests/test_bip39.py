@@ -1,5 +1,6 @@
 """Tests for hdshrincs/bip39.py. The words are public BIP39 test vectors, never for funds.
 Nothing here needs the proof library."""
+import hashlib
 import hmac
 import sys
 import unittest
@@ -13,7 +14,13 @@ from hdshrincs import p2mr
 
 WORDS = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 PARAMS = dict(n=16, k=8, depth=1, m=4)
-MSG = b"m" * 32
+
+
+def txc(view, i, tag=b"m"):
+    """A one-input transaction spending address i; the tag picks the outpoint."""
+    tx = btc.Tx(2, [btc.TxIn(hashlib.sha256(tag).digest(), 0)],
+                [btc.TxOut(90_000, b"\x51\x20" + bytes(32))], 0)
+    return btc.TxContext(tx, 0, (btc.TxOut(100_000, view.script_pubkey(i)),))
 
 
 class Bip39(unittest.TestCase):
@@ -59,13 +66,13 @@ class Bip39(unittest.TestCase):
 
     def test_restore_gives_same_view_and_refuses_fast_path(self):
         seed = bip39.seed_from_words(WORDS)
-        cold = ho.Signer(seed, **PARAMS)
+        cold = ho.Signer(seed, **PARAMS, create=True)
         lost = ho.Signer(bip39.seed_from_words(WORDS), restored=True, **PARAMS)
         self.assertEqual(lost.view.encode(), cold.view.encode())
         with self.assertRaisesRegex(LookupError, "restored from seed"):
-            lost.spend(0, MSG)
-        st = lost.spend_stateless(0, MSG)
-        self.assertTrue(ho.verify(cold.view.script_pubkey(0), MSG, st))
+            lost.spend(0, txc(cold.view, 0))
+        st = lost.spend_stateless(0, txc(cold.view, 0))
+        self.assertTrue(ho.verify(cold.view.script_pubkey(0), txc(cold.view, 0), st))
 
     def test_passphrase_params_account_change_wallet(self):
         def vk(passphrase="", **kw):
@@ -84,22 +91,27 @@ class Bip39(unittest.TestCase):
         self.assertTrue(any(same))
         self.assertFalse(all(same))
 
-    def test_restore_without_the_flag_reuses_a_one_time_leaf(self):
-        """Why the flag exists: a signer rebuilt without it starts every
-        anchor at leaf 0 again."""
+    def test_a_new_state_for_a_used_seed_reuses_a_one_time_leaf(self):
+        """Why the state must not be made again: a signer rebuilt from the
+        words as a new wallet (create=True) starts every anchor at leaf 0.
+        Rebuilt without its state and without create, it has no fast path."""
         seed = bip39.seed_from_words(WORDS)
-        cold = ho.Signer(seed, **PARAMS)
-        cold.spend(0, MSG)
-        a = cold.pool._assigned[0]
-        self.assertEqual(cold.pool._anchors[a].next, 1)
-        naive = ho.Signer(seed, **PARAMS)
-        self.assertEqual(naive.pool._anchors[a].next, 0)
+        cold = ho.Signer(seed, **PARAMS, create=True)
+        cold.spend(0, txc(cold.view, 0))
+        a = cold.pool.anchor_of(0)
+        self.assertEqual(cold.pool.next_leaf(a), 1)
+        stateless = ho.Signer(seed, **PARAMS)
+        self.assertEqual(stateless.pool.free(0), [])
+        with self.assertRaisesRegex(LookupError, "no signing state"):
+            stateless.spend(0, txc(cold.view, 0))
+        naive = ho.Signer(seed, **PARAMS, create=True)
+        self.assertEqual(naive.pool.next_leaf(a), 0)
 
     def test_faq_numbers(self):
         """The numbers quoted in the README FAQ, for its N = 64, M = 4 wallet."""
         params = dict(n=64, k=8, depth=3, m=4)
         seed = bip39.seed_from_words(WORDS)
-        wallet = ho.Signer(seed, **params)
+        wallet = ho.Signer(seed, **params, create=True)
         view_key = wallet.view.encode()
         self.assertEqual(len(view_key), 1125)
         server = ho.View.decode(view_key)
@@ -108,25 +120,25 @@ class Bip39(unittest.TestCase):
             tx = btc.Tx(2, [btc.TxIn(bytes(32), 0)],
                         [btc.TxOut(60_000, b"\x51\x20" + bytes(32)),
                          btc.TxOut(38_000, server.script_pubkey(i + 100))], 0)
-            return tx, btc.sighash(tx, 0, [btc.TxOut(100_000, server.script_pubkey(i))])
+            return tx, btc.TxContext(tx, 0, (btc.TxOut(100_000, server.script_pubkey(i)),))
 
-        tx, sh = payment(7)
-        stack = wallet.spend(7, sh)
-        self.assertTrue(ho.verify(server.script_pubkey(7), sh, stack))
+        tx, c = payment(7)
+        stack = wallet.spend(7, c)
+        self.assertTrue(ho.verify(server.script_pubkey(7), c, stack))
         tx.witnesses = [stack]
-        self.assertEqual((p2mr.witness_size(stack), tx.vsize()), (751, 326))
+        self.assertEqual((p2mr.witness_size(stack), tx.vsize()), (753, 326))
         # Four signatures per address at depth 3, then the anchor is used up.
-        sizes = [p2mr.witness_size(wallet.spend(7, bytes([t]) * 32)) for t in range(3)]
-        self.assertEqual(sizes, [767, 783, 783])
+        sizes = [p2mr.witness_size(wallet.spend(7, txc(server, 7, bytes([t])))) for t in range(3)]
+        self.assertEqual(sizes, [769, 785, 785])
         with self.assertRaises(RuntimeError):
-            wallet.spend(7, b"\x09" * 32)
+            wallet.spend(7, txc(server, 7, b"\x09"))
 
         restored = ho.Signer(seed, restored=True, **params)
-        tx, sh = payment(9)
-        stack = restored.spend_stateless(9, sh)
-        self.assertTrue(ho.verify(server.script_pubkey(9), sh, stack))
+        tx, c = payment(9)
+        stack = restored.spend_stateless(9, c)
+        self.assertTrue(ho.verify(server.script_pubkey(9), c, stack))
         tx.witnesses = [stack]
-        self.assertEqual((p2mr.witness_size(stack), tx.vsize()), (5884, 1609))
+        self.assertEqual((p2mr.witness_size(stack), tx.vsize()), (5886, 1609))
 
         tx, _ = payment(7)
         tx.witnesses = [[bytes(64)]]            # a Taproot key spend, for scale

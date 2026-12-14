@@ -42,14 +42,14 @@ stateless fallback. It has no analogue of a BIP32 extended public key: nobody bu
 compute a fresh public key. We describe a wallet construction that gives a watch-only party a
 compact view key from which it derives 32-byte destinations without the signer, as many as the
 index space allows, while spends stay unlinkable to anyone without the view key. A normal spend is a
-663-byte witness, 67 bytes more than plain SHRINCS, and uses only hashing. The view key carries a
+679-byte witness, 83 bytes more than plain SHRINCS, and uses only hashing. The view key carries a
 pool of $N$ one-time anchors (16 bytes each) and every destination commits to $K$ of them; a fast
 spend opens one unused anchor. When a destination has no unused anchor, or signing state is lost,
 the signer uses a stateless fallback: a 4{,}346-byte proof of knowledge over a nested AES relation,
 for a 4{,}395-byte witness, which is smaller than SHRINCS's own 5{,}777-byte stateless signature.
 Several fallback inputs of one wallet can share one proof, at 753 bytes per extra input.
-The construction also fits a P2MR script tree, where it needs a SHRINCS signature opcode and nothing
-specific to this scheme: a hash-only variant replaces the proof by a SHRINCS stateless signature
+The construction also fits a P2MR script tree, where it needs a SHRINCS signature check (a
+CHECKSIGMUX scheme flag) and nothing specific to this scheme: a hash-only variant replaces the proof by a SHRINCS stateless signature
 under one of $M$ shared keys, at the price of linking the fallback spends that share a key.
 We give security definitions, single-wallet reductions with concrete bounds, a heuristic counting
 argument for why the hash-only path is budgeted, a Lean~4 formalization of the deterministic case
@@ -79,7 +79,7 @@ proofs of about 0.28~MB per signature. Neither keeps the short stateful path tha
 \paragraph{Contribution.} We combine a hash-only path and a proof-based path under one destination.
 \begin{itemize}[nosep]
 \item \textbf{Scheme} (Section~\ref{sec:scheme}). View key of $49+16N$ bytes. Fast spend of
-$599+16(\log_2 K+1)$ bytes, 663 at $K=8$, independent of $N$. Fallback spend of 4{,}395 bytes, or $3642+753n$ bytes for $n$ inputs sharing one proof.
+$615+16(\log_2 K+1)$ bytes, 679 at $K=8$, independent of $N$. Fallback spend of 4{,}395 bytes, or $3642+753n$ bytes for $n$ inputs sharing one proof.
 \item \textbf{Model and proofs} (Sections~\ref{sec:model}--\ref{sec:proofs}). Unforgeability against
 view-key holders and unlinkability against parties without the view key, for one wallet, with
 concrete bounds. The native 16-byte hash term is $4Kq_H/2^{128}$, with no factor
@@ -102,7 +102,8 @@ AES used in a non-standard way. Section~\ref{sec:limits} lists the open problems
 is $\mathit{pkseed}\,\|\,\mathit{sl\_root}\,\|\,\mathit{sf\_root}$ (48 bytes). The stateful part is a
 left-leaning unbalanced XMSS tree of WOTS+C leaves ($w=16$, 32 chains, target sum 240, 2-byte
 counter). The $q$-th signature ($q\ge 0$) has $q+1$ authentication nodes and is $548+16q$ bytes for
-small $q$. The stateless part is an SLH-DSA variant with a 5{,}777-byte signature. It targets NIST
+$q\le 7$, where the leaf index is one byte; the tree's last leaf has as many nodes as the one before
+it. The stateless part is an SLH-DSA variant with a 5{,}777-byte signature. It targets NIST
 category~1.
 
 \paragraph{Notation.} $\lambda=128$. $\PRF$ is HMAC-SHA256. $\Hs$ is SHA-256 with a domain tag,
@@ -113,7 +114,11 @@ independent. $E$ is AES-128 and
 \]
 An \emph{anchor} is the stateful part of SHRINCS on its own: a seed $\mathit{pkseed}$, a tree of
 $d+1$ WOTS+C leaves, and a 16-byte root $T$. $\Root(\mathit{pkseed},M,\sigma)$ is the public
-recomputation of the root from a signature; a signature is valid for $T$ iff it returns $T$.
+recomputation of the root from a signature; a signature is valid for $T$ iff it returns $T$. In the
+draft the message hash also takes the root, so the verifier needs a claimed root first and checks
+that the recomputed root equals it; the key is $\mathit{pkseed}\,\|\,0^{16}\,\|\,T$ and the check is
+the draft's own verifier. We keep the short notation: $\Root(\mathit{pkseed},M,\sigma)=T$ means
+that this check passes with claimed root $T$. Only that equation is used below.
 
 \section{The scheme}\label{sec:scheme}
 
@@ -148,12 +153,13 @@ All 16-byte values are truncations. $D_i$ is the 32-byte destination that goes o
 \paragraph{Fast spend.} The signer picks an anchor $t=t_{i,j}$ that no other address has used
 (Section~\ref{sec:alloc}), signs $M=D_i\,\|\,m$ with its next unused leaf, and outputs
 \[
-  w = (\,j,\ \log_2 K,\ s_i,\ \mathit{pkseed}_t,\ b_{i,j},\ \sigma,\ \text{siblings},\ f_i\,).
+  w = (\,j,\ \log_2 K,\ s_i,\ \mathit{pkseed}_t,\ b_{i,j},\ T_t,\ \sigma,\ \text{siblings},\ f_i\,).
 \]
-The verifier computes $T'=\Root(\mathit{pkseed}_t, D\|m,\sigma)$, the leaf
+With the sent root $T'$, the verifier computes the leaf
 $\Hs(\texttt{opt},s,j,\mathit{pkseed}_t,T',b)$, folds the siblings using the bits of $j$, and accepts
-iff $\Hd(\texttt{dest},s,\cdot,f)=D$. The anchor root is never transmitted. An address keeps its
-anchor for later signatures (fee bumps). The final two leaves have equally long paths.
+iff $\Hd(\texttt{dest},s,\cdot,f)=D$ and $\Root(\mathit{pkseed}_t, D\|m,\sigma)=T'$. The root is sent
+because the draft's message hash takes it as an input. An address keeps its anchor for later
+signatures (fee bumps). The final two leaves have equally long paths.
 
 \paragraph{Fallback spend.} The signer outputs
 $w=(s_i,\ y_i,\ \mathsf{MR}_{s_i}(\ldots),\ \pi)$ where $\pi$ is a non-interactive proof of
@@ -182,7 +188,8 @@ each. The inputs are linked to each other, which spending them in one transactio
 This matters after a restore, when every spend is a fallback spend. Where the shared proof sits in
 a transaction is a consensus design question we leave open; the theorems below cover $n=1$.
 
-\paragraph{Sizes.} Fast: $3 + 48 + (532+16\min(q+1,d)) + 16(\log_2K+1)$ bytes, 663 for $K=8$, $q=0$.
+\paragraph{Sizes.} Fast: $3 + 64 + (532+16\min(q+1,d)) + 16(\log_2K+1)$ bytes while
+$\min(q+1,d)\le 8$, where the leaf index is one byte; 679 for $K=8$, $q=0$.
 Fallback: $49 + 4346 = 4395$ bytes. Both are measured (Section~\ref{sec:eval}).
 
 \subsection{Choosing the anchor}\label{sec:alloc}
@@ -522,7 +529,7 @@ Accepted fallback witness $\Rightarrow$ proof for $(s_i,y_i)$ bound to $(D_i,m)$
 Wallet forgery $\Rightarrow$ fresh anchor signature or fresh proof & \lean{forgery\_reduces} & \texttt{Scheme.lean}\\
 $N+1$ addresses over $N$ anchors share one (pigeonhole) & \lean{shared\_anchor} & \texttt{Budget.lean}\\
 Projection identity for a fixed assignment (see text) & \lean{real\_factors}, \lean{ideal\_factors}, \lean{splitBij} & \texttt{Unlink.lean}\\
-Byte counts (548, 663, 4395, 68, 751, 407, 495, 5884, proof-size fit) & \lean{fast\_k8}, \lean{proof\_fit}, \dots & \texttt{Sizes.lean}\\
+Byte counts (548, 679, 4395, 69, 753, 423, 497, 5886, proof-size fit) & \lean{fast\_k8}, \lean{proof\_fit}, \dots & \texttt{Sizes.lean}\\
 \bottomrule\end{tabular}}
 \caption{Machine-checked statements.}\label{tab:lean}
 \end{table}
@@ -545,8 +552,8 @@ does not model adaptive queries; the induction in the proof of Theorem~\ref{thm:
 \section{Evaluation}\label{sec:eval}
 
 \paragraph{Prototype.} Python for the hash path, a C circuit from an earlier prototype, on libtalos\_voleith
-(commit \texttt{f5cd17b}) for the proof. The anchor signature follows the SHRINCS byte layout with
-simplified tweaks; it is not the reference implementation.
+(commit \texttt{f5cd17b}) for the proof. The anchor signature is the draft's stateful signature,
+made and checked with its reference code~\cite{shrincs}.
 
 \begin{table}[h]\centering\small
 \resizebox{\textwidth}{!}{\begin{tabular}{@{}lrrrl@{}}\toprule
@@ -555,7 +562,7 @@ Plain SHRINCS & none & 596 & 5{,}825 & n/a\\
 NAEST (FAEST-128f, estimate) & 32 + seed & 7{,}210 & same & index space\\
 Proof per spend (this relation, plus a SHRINCS key) & 49 & 5{,}166 & same & index space\\
 All-$N$ commitment, $N=1024$ & 32{,}800 & 1{,}062 & 6{,}178 & 1{,}024\\
-\textbf{This work}, $K=8$ & $49+16N$ & \textbf{663} & \textbf{4{,}395} & at most $N$ addresses fast, then fallback\\
+\textbf{This work}, $K=8$ & $49+16N$ & \textbf{679} & \textbf{4{,}395} & at most $N$ addresses fast, then fallback\\
 \bottomrule\end{tabular}}
 \caption{Witness bytes, excluding transaction framing. ``Normal spend'' is the first spend of an
 address. At depth three, the fee bumps add 16, 16 and 0 bytes successively. Rows 3 and 4 are earlier prototypes from the same line of work.}
@@ -565,10 +572,10 @@ address. At depth three, the fee bumps add 16, 16 and 0 bytes successively. Rows
 $u$ of used anchors follows $du/d\alpha = 1-u^K$ in the load $\alpha$ (spends per anchor). Simulation
 at $N=1024$, $K=8$ gives cumulative fallback rates of 0.044\%, 1.689\% and 3.976\%
 at loads $\alpha=0.5,0.8,0.9$ respectively. At load 0.8 the mean native witness size
-for first spends without planning is about $663+0.01689(4395-663)\approx726$ bytes.
+for first spends without planning is about $679+0.01689(4395-679)\approx742$ bytes.
 
 \paragraph{Bitcoin weight.} Witness bytes cost one weight unit each. For a one-input transaction the
-input costs about 57.5 vB with a Taproot key spend, 191 vB with plain SHRINCS, 208 vB with the fast
+input costs about 57.5 vB with a Taproot key spend, 191 vB with plain SHRINCS, 212 vB with the fast
 path and 1{,}141 vB with the fallback (\texttt{examples/02\_spend\_and\_fee\_bump.py}).
 
 \paragraph{Anchor parameters.} An anchor signs for one address, so its one-time signature can trade
@@ -580,8 +587,8 @@ uses $w=16$. The prototype also has $w=256$:
  & $w=16$ & $w=256$\\\midrule
 Chains, target sum & 32, 240 & 16, 2{,}040\\
 Signature, first leaf & 548 & 292\\
-Normal spend, native & 663 & 407\\
-Normal spend, P2MR (serialized) & 751 & 495\\
+Normal spend, native & 679 & 423\\
+Normal spend, P2MR (serialized) & 753 & 497\\
 Chain calls to verify & 240 & 2{,}040\\
 Expected grinding trials to sign & 65.7 & 748.0\\\bottomrule
 \end{tabular}\end{center}
@@ -590,14 +597,18 @@ Sizes and chain calls are measured; the trial counts are exact counts of digit v
 target sum (300 signatures averaged 735). Verification hashes 8.5 times as much. If a chain step
 is one SHA-256 compression, at the 118~ns we measured for a short input on a laptop, one $w=256$
 spend costs about 0.24~ms of chain hashing and a block of one million vbytes filled with such
-P2MR inputs (about 6{,}070) about 1.5~s on one core. That is an estimate under that assumption; the
-prototype uses two compressions per step. The two sets use separate hash domains and the verifier
-reads the set from the first signature byte. Theorem~\ref{thm:uf} holds for either set with
-$\Adv^{\mathrm{sig}}$ of that set; we did no parameter-specific analysis of $w=256$, and it is not
-in the SHRINCS draft, so a signature opcode would have to accept it. The draft names this lever and
+P2MR inputs (about 6{,}050) about 1.5~s on one core. That is an estimate under that assumption; the
+prototype uses two compressions per step. The two sets use separate hash domains. The native
+verifier reads the set from the first signature byte; on P2MR the option leaf's CHECKSIGMUX flag
+selects it, a second placeholder flag for $w=256$. Theorem~\ref{thm:uf} holds for either set with
+$\Adv^{\mathrm{sig}}$ of that set; we did no parameter-specific analysis of $w=256$. It is a
+different signature scheme, not a SHRINCS parameter set: the draft fixes 4-bit digits and reads the
+first signature byte as a leaf height, so no SHRINCS verifier accepts it. On-chain use needs its own
+consensus rules, such as a separately activated CHECKSIGMUX scheme flag~\cite{checksigmux}, as the
+proof fallback does. The draft names this lever and
 declines it, to keep worst-case verification cost per signature byte near that of its stateless
 part; here that cost is 0.44 chain calls per byte at $w=16$ and 7.0 at $w=256$. Larger $w$ continues the trade:
-$w=1024$ gives 13 chains and a 359-byte spend at 7{,}034 chain calls (computed, not built).
+$w=1024$ gives 13 chains and a 375-byte spend at 7{,}034 chain calls (computed, not built).
 
 \paragraph{Time.} Fallback prove and verify take 50 to 80 ms each through Python on an Apple laptop.
 Building a pool of 64 depth-3 anchors takes under a second in Python.
@@ -607,33 +618,40 @@ Building a pool of 64 depth-3 anchors takes under a second in Python.
 The destination of Section~\ref{sec:scheme} is a Merkle root over $K$ option leaves and one fallback
 leaf. That is the shape of a P2MR output (BIP360~\cite{bip360}): witness version 2, and the program
 is the root of a script tree with no internal key. The prototype has this encoding
-(\texttt{hdshrincs/p2mr.py}). It assumes two opcodes that do not exist.
+(\texttt{hdshrincs/p2mr.py}). Key leaves follow CHECKSIGMUX~\cite{checksigmux}: leaf version
+\texttt{0xc2}, where \texttt{OP\_CHECKSIG} takes a public key prefixed by a scheme flag. CHECKSIGMUX
+assigns no flags yet, so the SHRINCS flag $\phi$ is a placeholder. The proof leaf needs an opcode that
+does not exist.
 
 \paragraph{Leaves.} An option leaf is the script
-$\langle b_{i,j}\rangle\ \texttt{OP\_DROP}\ \langle \mathit{pkseed}_a \,\|\, 0^{16} \,\|\, T_a\rangle\ \texttt{OP\_CHECKSHRINCS}$,
-68 bytes. The 48-byte push has the layout of a SHRINCS public key. The anchor root sits in the
-stateful-root slot. The stateless-root slot is the constant $0^{16}$, which is how the SHRINCS draft
-disables a component. The blind is pushed and dropped: it is in the leaf hash and used for nothing
-else. Remark~\ref{rem:slot} gives the reason it is not in a root slot. The opcode is then a plain
+$\langle b_{i,j}\rangle\ \texttt{OP\_DROP}\ \langle \phi \,\|\, \mathit{pkseed}_a \,\|\, 0^{16} \,\|\, T_a\rangle\ \texttt{OP\_CHECKSIG}$,
+69 bytes, leaf version \texttt{0xc2}. The 48 bytes after the flag have the layout of a SHRINCS public key. The anchor root sits in the
+stateful-root slot. The stateless-root slot is the constant $0^{16}$. The SHRINCS draft describes
+disabling only the stateful part this way; a zero stateless root is our extension. The draft's
+verifier accepts it, but the draft's key generation never outputs it, and its security rests on
+Assumption~\ref{as:slot}. The blind is pushed and dropped: it is in the leaf hash and used for nothing
+else. Remark~\ref{rem:slot} gives the reason it is not in a root slot. The check is then a plain
 SHRINCS signature check with no knowledge of this scheme. The fallback leaf is
 $\langle x_i \| y_i\rangle\ \texttt{OP\_CHECKHDPROOF}$, 34 bytes, with
 $x_i=\PRF(C,\texttt{p2mr-x},i)$ and $y_i=\F(x_i,R)$. The option leaves form a balanced subtree and
 the fallback leaf is its sibling. Leaf and branch hashes are those of BIP341, 32 bytes, with sorted
-children. The signed message commits to the leaf hash, as the BIP342 signature message does.
+children. A key-leaf signature is the SHRINCS signature of the BIP342 signature message, with the
+flag as \texttt{key\_version}, followed by a \texttt{hash\_type} byte; it commits to the leaf hash
+and, with \texttt{SIGHASH\_ALL}, to the whole spending transaction.
 
 \paragraph{Sizes.} The witness stack is the signature or proof, the leaf script and the control
 block. Measured, serialized with length prefixes:
 
 \begin{center}\begin{tabular}{@{}lrr@{}}\toprule
  & Native & P2MR\\\midrule
-Fast, $K=8$, first signature & 667 & 751\\
-Fast, after one fee bump & 683 & 767\\
+Fast, $K=8$, first signature & 683 & 753\\
+Fast, after one fee bump & 699 & 769\\
 Fallback & 4{,}399 & 4{,}419\\\bottomrule
 \end{tabular}\end{center}
 
-The fast path costs 84 bytes more: 64 because the four siblings are 32 bytes and not 16, 2 for
-length prefixes, and 18 for the leaf script, which pushes and drops the blind. Per input that is
-228.75 vB against 207.75.
+The fast path costs 70 bytes more: 64 because the four siblings are 32 bytes and not 16, 2 for
+length prefixes, 2 for the opcodes that push and drop the blind, 1 for the scheme flag and 1 for
+\texttt{hash\_type}. Per input that is 229.25 vB against 211.75.
 
 \paragraph{What carries over.} Tree binding for this form is mechanised
 (\lean{script\_binding}, \texttt{P2mr.lean}): for an unbalanced tree with sorted branches, a script
@@ -648,15 +666,15 @@ is an expectation, not a proof.
 \paragraph{Hash-only fallback.} The fallback leaf can be a SHRINCS key too; the prototype has
 this variant in \texttt{hashonly.py}. The wallet holds $M$ stateless keys with roots $S_1,\dots,S_M$ in
 the view key. Address $i$ uses key $m_i=\PRF(C,\texttt{slpick},i) \bmod M$ and its fallback leaf is
-\[\langle b'_i\rangle\ \texttt{OP\_DROP}\ \langle \mathit{pkseed}'_{m_i} \,\|\, S_{m_i} \,\|\, 0^{16}\rangle\ \ \texttt{OP\_CHECKSHRINCS},\]
-68 bytes, the mirror image of an option leaf: the stateful-root slot is the constant $0^{16}$, so the
+\[\langle b'_i\rangle\ \texttt{OP\_DROP}\ \langle \phi \,\|\, \mathit{pkseed}'_{m_i} \,\|\, S_{m_i} \,\|\, 0^{16}\rangle\ \ \texttt{OP\_CHECKSIG},\]
+69 bytes, the mirror image of an option leaf: the stateful-root slot is the constant $0^{16}$, so the
 stateful part is disabled, and a per-address blind $b'_i$ is pushed and dropped, which hides the
-leaf. Remark~\ref{rem:slot} gives the reason the blind is not in the slot. The opcode accepts either kind of signature for the key in
-the leaf, as the draft's verifier does, so no second opcode is needed and neither is the proof,
+leaf. Remark~\ref{rem:slot} gives the reason the blind is not in the slot. The SHRINCS check accepts either kind of signature for the key in
+the leaf, as the draft's verifier does, so no opcode is needed and neither is the proof,
 AES or relation~\eqref{eq:rel}. A fallback spend is a 5{,}777-byte stateless signature and a
-5{,}884-byte witness, against 4{,}419 with the proof. The view key is $37+16(N+M)$ bytes. The
-prototype implements the stateless signature with the draft's parameters ($k=10$, $a=13$, $d=5$,
-$h'=9$) and simplified hash framing; it is not the reference code.
+5{,}886-byte witness, against 4{,}419 with the proof. The view key is $37+16(N+M)$ bytes. The
+prototype makes and checks the stateless signature with the draft's reference code ($k=10$,
+$a=13$, $d=5$, $h'=9$).
 
 A fallback spend reveals $\mathit{pkseed}'_{m_i}$ and $S_{m_i}$. Two fallback spends therefore link
 exactly when they use the same key, and $F$ fallback spends give $F(F-1)/(2M)$ linked pairs in
@@ -664,10 +682,11 @@ expectation: all of them for $M=1$, which is the shared backup key of~\cite{pqhd
 $F=10$, $M=1024$. A fallback spend shares nothing with a fast spend, because the stateless keys and
 their seeds are derived separately from the anchors. Section~\ref{sec:ho} states and proves unforgeability and unlinkability for this mode.
 
-\paragraph{What consensus would need.} (i) A SHRINCS signature opcode. Any post-quantum soft fork on
-P2MR needs one of this kind. (ii) Nothing else for the hash-only fallback; an opcode for the proof
-only if the unlinkable fallback is wanted. (iii) A stack element limit above 520 bytes for
-signatures and proofs. A Schnorr leaf can sit beside the fallback leaf for cheap spends
+\paragraph{What consensus would need.} (i) A SHRINCS signature check, such as a CHECKSIGMUX scheme
+flag. Any post-quantum soft fork on P2MR needs one of this kind. CHECKSIGMUX also lifts the stack
+element limit to 6{,}000 bytes in its leaves. (ii) Nothing else for the hash-only fallback; an opcode
+for the proof, with a stack element limit above 520 bytes in its leaf, only if the unlinkable
+fallback is wanted. A Schnorr leaf can sit beside the fallback leaf for cheap spends
 before a quantum adversary exists, at no cost to the option path.
 
 \section{Security of the hash-only mode}\label{sec:ho}
@@ -690,7 +709,8 @@ stateless-root slot and a stateful-root slot. The leaf scripts are
 \]
 and $D_i=\mathsf{B}(\rho_i,\mathsf{L}(f_i))$ with $\rho_i$ the root of the balanced
 $\mathsf{B}$-tree over $\mathsf{L}(o_{i,0}),\dots,\mathsf{L}(o_{i,K-1})$. The unused slot of a key
-is the constant $0^{16}$, which is how the SHRINCS draft disables a component. The blind is hashed
+is the constant $0^{16}$. The draft describes this for the stateful slot of $f_i$; for the stateless
+slot of $o_{i,j}$ it is our extension. The blind is hashed
 into the leaf and has no other role.
 A fast spend of $(i,m)$ chooses an anchor $a_{i,j}$ by Rule A and outputs
 $(\sigma,o_{i,j},\mathit{path})$ with $\sigma$ an anchor signature on
@@ -1092,16 +1112,20 @@ relation at about 616 more proof bytes.
 \item \textbf{Hash-only mode.} Theorems~\ref{thm:uf-ho} and~\ref{thm:unl-ho} are paper proofs with
 a Lean case split and several rounds of model review (Section~\ref{sec:method}). Unlinkability holds up to the
 stateless key by design. The signed-message hash is 32 bytes, so the collision term is at the 128-bit level.
-\item \textbf{Anchor parameters.} The $w=256$ set is a size experiment. Its verification cost and
+\item \textbf{Anchor parameters.} The $w=256$ set is a size experiment and needs consensus rules of
+its own (Section~\ref{sec:eval}). Its verification cost and
 its concrete security were not analysed here beyond the counts in Section~\ref{sec:eval}.
-\item \textbf{Anchor scheme.} We assume Assumption~\ref{as:sig}. The message hash is keyed with
-$\mathit{pkseed}$ but not with the root, because the root is recomputed. SHRINCS's own proof is in
-progress.
+\item \textbf{Anchor scheme.} We assume Assumption~\ref{as:sig}. For $w=16$ the message hash is the
+draft's, keyed with $\mathit{pkseed}$ and the root, so the fast witness carries the root. The
+$w=256$ lab construction keys it with $\mathit{pkseed}$ only, because its verifier recomputes the
+root. SHRINCS's own proof is in progress.
 \item \textbf{Cheating prover.} A test tries every single-byte change of the witness and of the
 public $y$ against the circuit's constraints, and none survives. That checks the constraint system.
 The tests still never exercise the proof verifier against a prover that skips its own consistency
 check.
-\item \textbf{State.} Durable anchor state is required before signing. A leaked anchor secret plus
+\item \textbf{State.} Durable anchor state is required before signing. The prototype writes an
+authenticated record before each signature (\texttt{state.py}); a plain file does not resist
+rollback, and the hook for a monotonic counter has no hardware behind it. A leaked anchor secret plus
 the view key endangers the $K/N$ fraction of addresses that committed to that anchor.
 \item \textbf{Scope of the theorems.} One wallet, random-oracle model. The native format has
 theorems for a classical adversary only. The hash-only mode also has them for a quantum adversary
@@ -1115,10 +1139,10 @@ spend.
 \item \textbf{Restore.} The prototype disables the fast path after a restore from seed. It does not
 implement the new pool.
 \item \textbf{Consensus.} The native format needs a new output type with two verifiers. The P2MR
-variants require a SHRINCS verification opcode and a way past the 520-byte
-stack element limit. Only the proof leaf requires a second opcode. Sections~\ref{sec:ho}
-and~\ref{sec:qrom} cover hash-only P2MR. For P2MR with a proof leaf we establish
-script binding and leave both wallet theorems open.
+variants need a CHECKSIGMUX scheme flag for SHRINCS, which is not yet assigned. Only the proof
+leaf needs a second opcode, which does not exist, and a way past the 520-byte stack element limit.
+Sections~\ref{sec:ho} and~\ref{sec:qrom} cover hash-only P2MR. For P2MR with a proof leaf we
+establish script binding and leave both wallet theorems open.
 \item \textbf{View key leak.} As with BIP32, the holder of $\V$ sees the whole account.
 \end{itemize}
 
@@ -1160,8 +1184,9 @@ needs a joint one. These are repaired here and were not refereed again. Its prom
 Nothing here has had human cryptographic review.
 
 \begin{thebibliography}{99}
-\bibitem{shrincs} SHRINCS draft BIP, \url{https://github.com/SHRINCS/shrincs-bip}, commit
-\texttt{9a04e765}; announcement on bitcoindev, 2026.
+\bibitem{shrincs} SHRINCS draft BIP, submitted as bitcoin/bips pull request 2407,
+\url{https://github.com/bitcoin/bips/pull/2407}, head \texttt{7bfbd44}: specification
+\texttt{bip-XXXX.md}, reference code \texttt{bip-XXXX/impl/shrincs.py}; announcement on bitcoindev, 2026.
 \bibitem{naest} nazirk, ``Introducing NAEST: watch-only wallets and stealth addresses for
 post-quantum Bitcoin'', Delving Bitcoin topic 3139, November 2026, with reply by J.~Nick.
 \bibitem{zkposp} V.~Botta, M.~Pospieszalski, E.~Ragnoli, J.~Ranvier, ``ZKPoSP: Post-Quantum
@@ -1172,6 +1197,8 @@ Zero-Knowledge Proofs for Hierarchical Deterministic Wallets'', ePrint 2026/1508
 \bibitem{pqhd} conduition, ``Post Quantum HD Wallets with fallback SPHINCS keys'', bitcoindev mailing
 list, 28 March 2026.
 \bibitem{bip360} ``BIP 360: Pay to Merkle Root (P2MR)'', draft v0.13.0, \texttt{bitcoin/bips}, 2026.
+\bibitem{checksigmux} ``CHECKSIGMUX: leaf version 0xc2'', draft, commit \texttt{81bcdb2}, 2026,
+\url{https://github.com/pqc-workgroup/CHECKSIGMUX}.
 \bibitem{bip32} P.~Wuille, BIP32: Hierarchical Deterministic Wallets.
 \bibitem{bip39} M.~Palatinus, P.~Rusnak, A.~Voisine, S.~Bowe, ``Mnemonic code for generating
 deterministic keys'', BIP~39, 2013.

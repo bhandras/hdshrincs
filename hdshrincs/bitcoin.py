@@ -200,9 +200,10 @@ class Tx:
 
 
 def sighash(tx, index, spent_outputs):
-    """Lab sighash modelled on BIP341 SIGHASH_DEFAULT. Lab construction, not a
-    consensus proposal. It commits to everything BIP341 default commits to
-    except the annex and tapscript fields, which do not exist here.
+    """Lab sighash for the native format, modelled on BIP341 SIGHASH_DEFAULT.
+    Lab construction, not a consensus proposal. It commits to everything
+    BIP341 default commits to except the annex and tapscript fields, which do
+    not exist here. P2MR spends use tapscript_sighash below.
 
     spent_outputs: one TxOut per input, the outputs being spent.
     """
@@ -219,6 +220,66 @@ def sighash(tx, index, spent_outputs):
             sha(b"".join(o.serialize() for o in tx.outputs)) +
             index.to_bytes(4, "little"))
     return tagged_hash("HdShrincs/sighash/lab-v0", data)
+
+
+# ---------------------------------------- BIP 341 / 342 signature message ---
+
+SIGHASH_DEFAULT, SIGHASH_ALL, SIGHASH_NONE, SIGHASH_SINGLE = 0x00, 0x01, 0x02, 0x03
+SIGHASH_ANYONECANPAY = 0x80
+HASH_TYPES = (0x00, 0x01, 0x02, 0x03, 0x81, 0x82, 0x83)
+
+
+@dataclass(frozen=True)
+class TxContext:
+    """What a BIP 341 signature commits to: the spending transaction, the
+    index of the input being signed, and the output each input spends."""
+    tx: Tx
+    index: int
+    spent: tuple
+
+    def __post_init__(self):
+        if len(self.spent) != len(self.tx.inputs) or not 0 <= self.index < len(self.tx.inputs):
+            raise ValueError("need one spent output per input and a valid index")
+
+
+def sig_msg(txc, hash_type, ext_flag, annex=None):
+    """BIP 341 SigMsg(hash_type, ext_flag), without the epoch byte. Raises
+    ValueError for an unknown hash_type and for SIGHASH_SINGLE without an
+    output at the input's index."""
+    if hash_type not in HASH_TYPES:
+        raise ValueError("unknown hash_type")
+    sha = lambda b: hashlib.sha256(b).digest()
+    tx, index = txc.tx, txc.index
+    base, anyone = hash_type & 3, hash_type & SIGHASH_ANYONECANPAY
+    out = bytes([hash_type]) + tx.version.to_bytes(4, "little") + tx.locktime.to_bytes(4, "little")
+    if not anyone:
+        out += sha(b"".join(i.txid + i.vout.to_bytes(4, "little") for i in tx.inputs))
+        out += sha(b"".join(o.value.to_bytes(8, "little") for o in txc.spent))
+        out += sha(b"".join(varint(len(o.script_pubkey)) + o.script_pubkey for o in txc.spent))
+        out += sha(b"".join(i.sequence.to_bytes(4, "little") for i in tx.inputs))
+    if base not in (SIGHASH_NONE, SIGHASH_SINGLE):
+        out += sha(b"".join(o.serialize() for o in tx.outputs))
+    out += bytes([2 * ext_flag + (annex is not None)])
+    if anyone:
+        i, o = tx.inputs[index], txc.spent[index]
+        out += (i.txid + i.vout.to_bytes(4, "little") + o.serialize()
+                + i.sequence.to_bytes(4, "little"))
+    else:
+        out += index.to_bytes(4, "little")
+    if annex is not None:
+        out += sha(varint(len(annex)) + annex)
+    if base == SIGHASH_SINGLE:
+        if index >= len(tx.outputs):
+            raise ValueError("SIGHASH_SINGLE without a matching output")
+        out += sha(tx.outputs[index].serialize())
+    return out
+
+
+def tapscript_sighash(txc, hash_type, leaf_hash, key_version=0, codesep_pos=0xffffffff):
+    """BIP 342 message for a script-path signature: SigMsg with ext_flag = 1,
+    then the tapleaf hash, key_version and codesep_pos."""
+    ext = leaf_hash + bytes([key_version]) + codesep_pos.to_bytes(4, "little")
+    return tagged_hash("TapSighash", b"\x00" + sig_msg(txc, hash_type, 1) + ext)
 
 
 # ------------------------------------------------------ input size helpers ---

@@ -1,8 +1,9 @@
 """Hash-only mode: the fallback leaf is a SHRINCS key, so no proof and no second opcode.
 
-HYPOTHETICAL OPCODE: OP_CHECKSHRINCS (0xBB) does not exist. The stateless
-signature is a stand-in with the SHRINCS draft's parameters and sizes, not the
-reference code. The funding outpoint is fake. Nothing here talks to a node.
+Key leaves use CHECKSIGMUX with a HYPOTHETICAL scheme flag: CHECKSIGMUX
+assigns none yet. The signatures
+are the SHRINCS draft's, made with its reference code, which takes about ten
+seconds per stateless signature in Python. The funding outpoint is fake. Nothing here talks to a node.
 Synthetic seed only.
 """
 import hashlib
@@ -24,11 +25,11 @@ PROOF_FALLBACK_WITNESS = 4_419      # measured in examples/05_p2mr.py (needs ./b
 
 
 def tx_digest(view, i):
-    """Digest of a fake one-input spend of address i."""
+    """What a signature of a fake one-input spend of address i commits to."""
     tx = btc.Tx(2, [btc.TxIn(COIN, i)],
                 [btc.TxOut(PAYMENT, b"\x51\x20" + bytes(range(32))),
                  btc.TxOut(FUNDED - PAYMENT - FEE, view.script_pubkey(i + 100))], 0)
-    return btc.sighash(tx, 0, [btc.TxOut(FUNDED, view.script_pubkey(i))])
+    return btc.TxContext(tx, 0, (btc.TxOut(FUNDED, view.script_pubkey(i)),))
 
 
 def show_stack(stack, labels):
@@ -42,11 +43,12 @@ def annotate(script):
     print(f"      {script[:1].hex()}  push 16")
     print(f"      {script[1:17].hex()}  blind, a per-address nonce")
     print(f"      {script[17:18].hex()}  OP_DROP")
-    print(f"      {script[18:19].hex()}  push 48")
-    print(f"      {script[19:35].hex()}  pk_seed of stateless key m")
-    print(f"      {script[35:51].hex()}  stateless root of key m")
-    print(f"      {script[51:67].hex()}  stateful-root slot, disabled with the constant")
-    print(f"      {script[67:].hex()}  OP_CHECKSHRINCS (hypothetical)")
+    print(f"      {script[18:19].hex()}  push 49")
+    print(f"      {script[19:20].hex()}  CHECKSIGMUX scheme flag, SHRINCS (hypothetical value)")
+    print(f"      {script[20:36].hex()}  pk_seed of stateless key m")
+    print(f"      {script[36:52].hex()}  stateless root of key m")
+    print(f"      {script[52:68].hex()}  stateful-root slot, disabled with the constant")
+    print(f"      {script[68:].hex()}  OP_CHECKSIG")
 
 
 def pick_addresses(view):
@@ -61,7 +63,7 @@ def pick_addresses(view):
 
 
 def main():
-    cold = ho.Signer(SEED, **PARAMS)
+    cold = ho.Signer(SEED, **PARAMS, create=True)
     view = ho.View.decode(cold.view.encode())       # what a watch-only party holds
     n, m = len(view.base.anchors), len(view.stateless)
     print(f"view key: {len(cold.view.encode())} bytes = 37 + 16 x ({n} anchors + {m} stateless keys)")
@@ -89,7 +91,7 @@ def main():
         print(f"\nrestored from seed: fast path raises LookupError ({e})")
 
     picked = pick_addresses(view)
-    print("\nstateless spends from the restored signer, one signature of 5,777 bytes each")
+    print("\nstateless spends from the restored signer: a 5,777-byte signature and the hash_type")
     spends = {}
     for i in picked:
         sh_i = tx_digest(view, i)
@@ -102,19 +104,20 @@ def main():
     first = spends[picked[0]]
     print("\nfallback leaf of address", picked[0])
     annotate(first[1])
-    print(f"    control block: 0xc1 + 1 x 32 bytes (the option root)")
+    print(f"    control block: 0xc3 (leaf version 0xc2) + 1 x 32 bytes (the option root)")
 
-    print("\nwhat an observer can link (compares the 32 key bytes script[19:51])")
+    print("\nwhat an observer can link (compares the 32 key bytes script[20:52])")
     for a, b in itertools.combinations(picked, 2):
-        same = spends[a][1][19:51] == spends[b][1][19:51]
+        same = spends[a][1][20:52] == spends[b][1][20:52]
         print(f"  addresses {a:>2} and {b:>2}: {'linked, same stateless key' if same else 'not linked'}")
     print("  a fast spend never shares a key with a fallback spend:")
-    print(f"    fast script key bytes {stack[1][19:51].hex()[:16]}... "
-          f"not in any fallback: {all(stack[1][19:51] != s[1][19:51] for s in spends.values())}")
+    print(f"    fast script key bytes {stack[1][20:52].hex()[:16]}... "
+          f"not in any fallback: {all(stack[1][20:52] != s[1][20:52] for s in spends.values())}")
 
-    w256 = ho.Signer(SEED, n=16, k=8, depth=1, m=1, wots=pool.W256)
-    fast256 = w256.spend(0, b"probe")
-    assert ho.verify(w256.view.script_pubkey(0), b"probe", fast256)
+    w256 = ho.Signer(SEED, n=16, k=8, depth=1, m=1, wots=pool.W256, create=True)
+    probe = tx_digest(w256.view, 0)
+    fast256 = w256.spend(0, probe)
+    assert ho.verify(w256.view.script_pubkey(0), probe, fast256)
     proof_fb = [bytes(4346), bytes(34), bytes(33)]
     assert p2mr.witness_size(proof_fb) == PROOF_FALLBACK_WITNESS
 

@@ -3,7 +3,7 @@
 **BIP32-style watch-only address derivation for hash-based signatures.**
 
 A [BIP32](https://bips.dev/32/) extended public key (xpub) lets a watch-only wallet derive
-non-hardened child public keys without the signer. [SHRINCS](https://github.com/SHRINCS/shrincs-bip)
+non-hardened child public keys without the signer. [SHRINCS](https://github.com/bitcoin/bips/pull/2407)
 lacks the elliptic-curve operations that make this possible.
 
 HD-SHRINCS separates **address derivation** from **signing capacity**. A view key lets
@@ -14,8 +14,9 @@ The first fast spend adds **146 witness bytes** over a single SHRINCS key in the
 output format. A larger stateless signature lets the wallet spend after it exhausts
 the available keys or loses its signing state.
 
-> **Research only. Never use real funds or wallet backups.** The prototype uses simplified
-> signatures and hypothetical Bitcoin rules. It has had no independent human cryptographic review.
+> **Research only. Never use real funds or wallet backups.** The prototype uses hypothetical Bitcoin
+> rules. The anchor and stateless signatures are the SHRINCS draft's, made with its reference code.
+> It has had no independent human cryptographic review.
 
 [Example usage](#example-usage) · [FAQ](#faq) · [Security](#security-and-formal-verification) · [Paper](paper/hdshrincs.pdf) · [Specification](docs/SPEC.md)
 
@@ -41,16 +42,17 @@ all eight of its candidates.
 ## Example usage
 
 Run this Python 3.12 example from the repository root. It uses only the standard
-library, a public test seed and synthetic transaction digests.
+library, a public test seed and synthetic transactions. It takes about 20 seconds:
+the stateless keys and signature use the SHRINCS reference code, which is slow in Python.
 
 ```python
 from hashlib import sha256
-from hdshrincs import hashonly as hd, p2mr
+from hdshrincs import bitcoin as btc, hashonly as hd, p2mr
 
-# Initialize the signer and export the view key.
+# Initialize the signer and export the view key. create=True starts a new wallet.
 seed = sha256(b"public demo seed").digest()
 params = dict(n=64, k=8, depth=3, m=4)
-signer = hd.Signer(seed, **params)
+signer = hd.Signer(seed, create=True, **params)
 view_key = signer.view.encode()
 
 # Derive an address and its output script using only the view key.
@@ -60,24 +62,33 @@ address = view.address(index)
 output = view.script_pubkey(index)
 print(address)
 
+# A synthetic transaction whose input 0 spends 100,000 sat from an output.
+def payment(output):
+    tx = btc.Tx(2, [btc.TxIn(sha256(output).digest(), 0)],
+                [btc.TxOut(99_000, b"\x51\x20" + bytes(32))])
+    return btc.TxContext(tx, 0, (btc.TxOut(100_000, output),))
+
 # Sign and verify a fast spend.
-digest = sha256(b"fast spend").digest()
-witness = signer.spend(index, digest)
-assert hd.verify(output, digest, witness)
-print(p2mr.witness_size(witness))  # 751
+txc = payment(output)
+witness = signer.spend(index, txc)
+assert hd.verify(output, txc, witness)
+print(p2mr.witness_size(witness))  # 753
 
 # Restore without signing state and spend a different output.
 restored = hd.Signer(seed, restored=True, **params)
 index = 9
-digest = sha256(b"fallback spend").digest()
-witness = restored.spend_stateless(index, digest)
-assert hd.verify(view.script_pubkey(index), digest, witness)
-print(p2mr.witness_size(witness))  # 5884
+output = view.script_pubkey(index)
+txc = payment(output)
+witness = restored.spend_stateless(index, txc)
+assert hd.verify(output, txc, witness)
+print(p2mr.witness_size(witness))  # 5886
 ```
 
-The prototype stores signing state in memory. Recreating the signer from the seed
-without `restored=True` risks reusing a one-time key. The [restore example](examples/07_bip39_restore.py)
-shows why this matters.
+The signer records each one-time key before it signs. With `create=True` and no store, as here,
+the record lives in memory. A wallet passes `store=state.FileStore(path)` and sets `create=True`
+only on its first run. Without its record a signer has only the fallback, and recreating one from
+the seed with `create=True` risks reusing one-time keys. The
+[restore example](examples/07_bip39_restore.py) shows why this matters.
 
 Run the full example to see which fallback spends a chain observer can link.
 
@@ -94,9 +105,9 @@ the fast witness size unchanged.
 | Spend | Serialized witness | Per input |
 |---|---:|---:|
 | Taproot key spend, for comparison | 66 B | 57.50 vB |
-| Plain SHRINCS on P2MR, estimated | 605 B | 192.25 vB |
-| HD-SHRINCS, first fast spend | 751 B | 228.75 vB |
-| HD-SHRINCS, hash-only fallback | 5,884 B | 1,512.00 vB |
+| Plain SHRINCS on P2MR, estimated | 607 B | 192.75 vB |
+| HD-SHRINCS, first fast spend | 753 B | 229.25 vB |
+| HD-SHRINCS, hash-only fallback | 5,886 B | 1,512.50 vB |
 
 The extra **146 bytes** over plain SHRINCS pay for four 32-byte hashes and 18 bytes
 of script that hide the key behind a per-address random value.
@@ -143,20 +154,28 @@ A restored signer must use the fallback. See [Recovery](docs/RECOVERY.md).
 
 ### Could this run on Bitcoin today?
 
-No. The examples use synthetic transactions. Bitcoin would need [P2MR](https://bips.dev/360/),
-a SHRINCS verification opcode and a way to handle signatures larger than the
-[520-byte limit per stack element](https://bips.dev/342/).
+No. The examples use synthetic transactions. Bitcoin would need [P2MR](https://bips.dev/360/)
+and a SHRINCS scheme flag for [CHECKSIGMUX](https://github.com/pqc-workgroup/CHECKSIGMUX),
+whose leaves allow stack elements of up to 6,000 bytes instead of the
+[520-byte limit](https://bips.dev/342/). CHECKSIGMUX assigns no scheme flags yet, so the
+prototype's flags are placeholders. As drafted, CHECKSIGMUX accepts any non-empty signature for
+a key with an undefined flag, so until a SHRINCS flag is active these leaves would be
+anyone-can-spend.
 
 ### Does HD-SHRINCS need its own soft fork?
 
 No extra fork is needed for hash-only derivation once Bitcoin supports SHRINCS
 spends on P2MR. The wallet chooses the candidate keys and nodes verify a script path.
-The optional zero-knowledge fallback would need an extra opcode to check the proof.
+The option leaves hold SHRINCS keys with a zero stateless root, which the draft's verifier
+accepts but its text does not describe ([details](docs/DESIGN.md#the-leaf)).
+The optional zero-knowledge fallback would need an extra opcode to check the proof. The optional
+w = 256 anchors would need rules of their own too: they are a different signature scheme, not a
+SHRINCS parameter set ([costs](docs/COSTS.md#smaller-signatures-w--256-anchors)).
 
-### Why does the paper say 663 bytes?
+### Why does the paper say 679 bytes?
 
-The paper starts with a native research format. Its first fast witness is 663 bytes
-before Bitcoin framing. This guide uses a P2MR script tree, which takes 751 bytes
+The paper starts with a native research format. Its first fast witness is 679 bytes
+before Bitcoin framing. This guide uses a P2MR script tree, which takes 753 bytes
 including framing. The [design guide](docs/DESIGN.md) compares all three variants.
 
 ## Security and formal verification
@@ -178,7 +197,12 @@ questions for each variant.
 - [Run the experiments](docs/RUN.md) lists all seven examples, the tests and the optional proof build.
 - [Specification](docs/SPEC.md) gives the byte layouts. [Research notes](docs/research/NOTES.md)
   record earlier designs and review history.
+- The [SHRINCS draft BIP](https://github.com/bitcoin/bips/pull/2407), as submitted to bitcoin/bips,
+  at head `7bfbd44`: specification `bip-XXXX.md`, reference code `bip-XXXX/impl/shrincs.py`, state
+  guide `bip-XXXX/docs/state.md`. The text was staged at [SHRINCS/shrincs-bip](https://github.com/SHRINCS/shrincs-bip).
 
 ## License
 
 No license has been chosen. The optional proof build fetches libtalos_voleith (AGPL-3.0-only).
+`hdshrincs/vendor/shrincs.py` is the SHRINCS reference code from bitcoin/bips#2407 at `7bfbd44`,
+unmodified, under CC0-1.0 OR MIT.

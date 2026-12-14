@@ -1,5 +1,6 @@
 """Tests and size accounting for hdshrincs/pool.py. Synthetic seeds only."""
 import collections
+import hashlib
 import itertools
 import sys
 import unittest
@@ -7,17 +8,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from hdshrincs import pool as hd
+from hdshrincs.vendor import shrincs as ref
 
 SEED = bytes(range(32))
 
 
 def fields(wit):
-    """All 16-byte aligned fields of a fast witness, plus the recomputed root."""
+    """All 16-byte aligned fields of a fast witness, the anchor root included."""
     levels = wit[2]
     body = wit[3:]
-    out = {body[i:i+16] for i in range(0, 48, 16)}
+    out = {body[i:i+16] for i in range(0, 64, 16)}
     tail = 16 * (levels + 1)
-    sig, path = body[48:-tail], body[-tail:]
+    sig, path = body[64:-tail], body[-tail:]
     out |= {sig[1:17]} | {sig[20+i:36+i] for i in range(0, len(sig) - 20, 16)}
     out |= {path[i:i+16] for i in range(0, tail, 16)}
     return out
@@ -26,7 +28,7 @@ def fields(wit):
 class Pool(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.cold = hd.Signer(SEED, n=64, k=8, depth=3)
+        cls.cold = hd.Signer(SEED, n=64, k=8, depth=3, create=True)
         cls.view = hd.View.decode(cls.cold.view.encode())
 
     def test_view_derives_without_signer(self):
@@ -35,36 +37,38 @@ class Pool(unittest.TestCase):
         self.assertEqual(len(addrs), 5000)
 
     def test_fast_spend_and_size(self):
-        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=1)
+        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=1, create=True)
         d = cold.view.address(7)
         w = cold.spend(7, b"tx")
         self.assertTrue(hd.verify(d, b"tx", w))
-        self.assertEqual(len(w), 3 + 48 + 548 + 16 * 4)   # 663
+        self.assertEqual(len(w), 3 + 64 + 548 + 16 * 4)   # 679
 
     def test_rejects(self):
-        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=2)
+        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=2, create=True)
         d, w = cold.view.address(3), cold.spend(3, b"tx")
         self.assertFalse(hd.verify(d, b"other", w))
         self.assertFalse(hd.verify(cold.view.address(4), b"tx", w))
-        for pos in (1, 5, 21, 37, 53, 80, 300, len(w) - 40, len(w) - 1):
+        for pos in (1, 5, 21, 37, 53, 67, 80, 300, len(w) - 40, len(w) - 1):
             bad = w[:pos] + bytes([w[pos] ^ 1]) + w[pos+1:]
             self.assertFalse(hd.verify(d, b"tx", bad), pos)
 
     def test_view_holder_cannot_use_foreign_anchor(self):
         # A view holder knows every anchor root and blind, but no WOTS secret.
-        # Signing with an anchor of its own gives a different recomputed root.
-        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=3)
+        # A signature from an anchor of its own fails under the honest root,
+        # and its own root is not in the address.
+        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=3, create=True)
         other = hd.Signer(bytes(32), n=64, k=8, depth=3)
         d = cold.view.address(9)
         salt, picks, blinds, leaves, _, fb = cold.view.parts(9)
         key = other._anchors[0]
         sig = key.sign(d + b"tx")
-        forged = (hd.FAST + bytes([0, 3]) + salt + cold.view.pkseed(picks[0]) +
-                  blinds[0] + sig + hd._siblings(salt, leaves, 0) + fb)
-        self.assertFalse(hd.verify(d, b"tx", forged))
+        for root in (cold.view.anchors[picks[0]], key.root):
+            forged = (hd.FAST + bytes([0, 3]) + salt + cold.view.pkseed(picks[0]) +
+                      blinds[0] + root + sig + hd._siblings(salt, leaves, 0) + fb)
+            self.assertFalse(hd.verify(d, b"tx", forged))
 
     def test_fee_bump_reuses_anchor(self):
-        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=4)
+        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=4, create=True)
         d = cold.view.address(1)
         w1 = cold.spend(1, b"tx")
         w2 = cold.spend(1, b"tx with higher fee")
@@ -72,14 +76,12 @@ class Pool(unittest.TestCase):
         self.assertEqual(len(w2), len(w1) + 16)
 
     def test_no_shared_field_across_spends(self):
-        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=5)
+        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=5, create=True)
         seen = []
         for i in range(24):
             w = cold.spend(i, b"tx%d" % i)
             self.assertTrue(hd.verify(cold.view.address(i), b"tx%d" % i, w))
-            root = hd.anchor_root_from_sig(w[51:-64], w[19:35],
-                                           cold.view.address(i) + b"tx%d" % i)
-            seen.append(fields(w) | {root})
+            seen.append(fields(w))
         for a, b in itertools.combinations(seen, 2):
             self.assertFalse(a & b)
 
@@ -88,7 +90,7 @@ class Pool(unittest.TestCase):
         # A position-dependent rule ("first free") would push j away from 0.
         counts = collections.Counter()
         for account in range(20, 26):
-            cold = hd.Signer(SEED, n=64, k=8, depth=0, account=account)
+            cold = hd.Signer(SEED, n=64, k=8, depth=1, account=account, create=True)
             done = 0
             for i in range(200):
                 try:
@@ -104,14 +106,13 @@ class Pool(unittest.TestCase):
             self.assertLess(abs(counts[j] / total - 1 / 8), 0.08, counts)
 
     def test_fee_bump_keeps_its_anchor(self):
-        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=10)
+        cold = hd.Signer(SEED, n=64, k=8, depth=3, account=10, create=True)
         roots = set()
         for n in range(4):
             msg = b"tx%d" % n
             w = cold.spend(2, msg)
-            tail = 16 * (w[2] + 1)
-            roots.add(hd.anchor_root_from_sig(w[51:-tail], w[19:35],
-                                              cold.view.address(2) + msg))
+            self.assertTrue(hd.verify(cold.view.address(2), msg, w))
+            roots.add(w[51:67])
         self.assertEqual(len(roots), 1)
         with self.assertRaises(RuntimeError):
             cold.spend(2, b"fifth")      # anchor has 4 leaves
@@ -125,7 +126,7 @@ class Pool(unittest.TestCase):
                          hd.Signer(SEED, n=64, k=8, depth=3, account=11).view.encode())
 
     def test_exhaustion_falls_back(self):
-        cold = hd.Signer(SEED, n=8, k=8, depth=1, account=6)
+        cold = hd.Signer(SEED, n=8, k=8, depth=1, account=6, create=True)
         for i in range(8):
             cold.spend(i, b"tx")
         with self.assertRaises(LookupError):
@@ -139,11 +140,73 @@ class Pool(unittest.TestCase):
         self.assertIsNone(hd.fallback_statement(cold.view.address(9), opens[0]))
 
 
+class DraftAnchor(unittest.TestCase):
+    """Anchors are SHRINCS stateful keys pk_seed || zeros(16) || root, signed
+    through pool.sign_stateful and checked by the draft's shrincs_verify."""
+    SK, PKSEED = bytes(range(32)), bytes(range(32, 48))
+    ROOT = "6b2eb9e1c51ea209d0172281939af6bf"
+    # SHA-256 of the signature of b"msg" with each leaf, first 16 bytes.
+    SIGS = ["15caf3ac6705551591e07823320b8f05", "5f1b64095e2452b6cc5c459623d09910",
+            "0913b115e866341a62c3f1d24481acf5", "a879fddcef7c095fd4d93396cff5f9a9"]
+
+    def test_every_leaf_matches_shrincs_sign(self):
+        anchor = hd.Anchor(self.SK, self.PKSEED, 3)
+        self.assertEqual(anchor.root.hex(), self.ROOT)
+        key = self.PKSEED + hd.DISABLED + anchor.root
+        seckey = self.SK + self.PKSEED + hd.DISABLED + bytes([0, 3]) + anchor.root
+        for q, (size, height, digest) in enumerate(zip(
+                (548, 564, 580, 580), (254, 253, 252, 252), self.SIGS)):
+            sig = anchor.sign(b"msg")
+            self.assertEqual(sig, ref.shrincs_sign(b"msg", hd.CTX, seckey, q, None))
+            self.assertEqual((len(sig), sig[0]), (size, height))
+            self.assertEqual(hashlib.sha256(sig).hexdigest()[:32], digest)
+            self.assertTrue(ref.shrincs_verify(b"msg", sig, hd.CTX, key))
+            self.assertTrue(hd.anchor_verify(sig, self.PKSEED, anchor.root, b"msg"))
+            self.assertFalse(ref.shrincs_verify(b"msh", sig, hd.CTX, key))
+            self.assertFalse(ref.shrincs_verify(b"msg", sig, b"other context", key))
+        with self.assertRaises(RuntimeError):
+            anchor.sign(b"msg")             # 4 leaves at depth 3
+
+    def test_context(self):
+        anchor = hd.Anchor(self.SK, self.PKSEED, 1)
+        key = self.PKSEED + hd.DISABLED + anchor.root
+        sig = anchor.sign(b"msg", b"wallet context")
+        self.assertTrue(ref.shrincs_verify(b"msg", sig, b"wallet context", key))
+        self.assertFalse(ref.shrincs_verify(b"msg", sig, b"", key))
+        with self.assertRaises(ValueError):
+            anchor.sign(b"msg", bytes(256))
+
+    def test_depth_rules(self):
+        for depth in (0, 253, 256):
+            with self.assertRaises(ValueError):
+                hd.Anchor(self.SK, self.PKSEED, depth)
+            with self.assertRaises(ValueError):
+                hd.Signer(SEED, n=8, k=8, depth=depth)
+
+    def test_no_anchor_signature_starts_with_the_w256_byte(self):
+        # anchor_verify reads first byte 0x02 as W256. To the draft it is leaf
+        # height 2, which a tree has from depth 253 on.
+        anchor = hd.Anchor(self.SK, self.PKSEED, hd.MAX_DEPTH)
+        anchor.next = hd.MAX_DEPTH                  # its last leaf, the deepest
+        sig = anchor.sign(b"msg")
+        self.assertEqual((hd.MAX_DEPTH, sig[0]), (252, 3))
+        self.assertTrue(hd.anchor_verify(sig, self.PKSEED, anchor.root, b"msg"))
+        # One level deeper the draft signs at height 2: shrincs_verify takes it,
+        # anchor_verify reads it as W256 and refuses. Hence the bound.
+        sk_seed, sk_prf = self.SK[:16], self.SK[16:]
+        root = ref.fxmss_node(sk_seed, 0, ref.FXMSS_HEIGHT, self.PKSEED,
+                              ref.FXMSS_SHAPE_UNBALANCED, 253)
+        sig = hd.sign_stateful(b"msg", hd.CTX, sk_seed, sk_prf, self.PKSEED, root, 253, 253)
+        self.assertEqual(sig[:1], hd.W256.kind)
+        self.assertTrue(ref.shrincs_verify(b"msg", sig, hd.CTX, self.PKSEED + hd.DISABLED + root))
+        self.assertFalse(hd.anchor_verify(sig, self.PKSEED, root, b"msg"))
+
+
 @unittest.skipIf(hd.zk is None, "proof library not built, run ./build.sh")
 class Fallback(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.cold = hd.Signer(SEED, n=8, k=8, depth=1, account=7)
+        cls.cold = hd.Signer(SEED, n=8, k=8, depth=1, account=7, create=True)
         cls.view = hd.View.decode(cls.cold.view.encode())
 
     def test_spend_and_size(self):
@@ -212,7 +275,7 @@ class Fallback(unittest.TestCase):
             self.assertEqual(len(proof), 3642 + 704 * n)
 
     def test_works_after_pool_is_empty_and_state_is_lost(self):
-        cold = hd.Signer(SEED, n=8, k=8, depth=1, account=8)
+        cold = hd.Signer(SEED, n=8, k=8, depth=1, account=8, create=True)
         for i in range(8):
             cold.spend(i, b"tx")
         with self.assertRaises(LookupError):
@@ -242,13 +305,13 @@ class Wots256(unittest.TestCase):
     """The second anchor parameter set: w = 256, 16 chains, target sum 2040."""
     @classmethod
     def setUpClass(cls):
-        cls.cold = hd.Signer(SEED, n=16, k=8, depth=3, wots=hd.W256)
+        cls.cold = hd.Signer(SEED, n=16, k=8, depth=3, wots=hd.W256, create=True)
         cls.view = hd.View.decode(cls.cold.view.encode())
 
     def test_sizes_and_fee_bump(self):
         d = self.view.address(0)
         w = self.cold.spend(0, b"tx")
-        self.assertEqual(len(w), 3 + 48 + 292 + 16 * 4)   # 407
+        self.assertEqual(len(w), 3 + 64 + 292 + 16 * 4)   # 423
         self.assertTrue(hd.verify(d, b"tx", w))
         bump = self.cold.spend(0, b"tx, higher fee")
         self.assertEqual(len(bump), len(w) + 16)
@@ -260,10 +323,10 @@ class Wots256(unittest.TestCase):
         w = self.cold.spend(1, b"tx")
         self.assertFalse(hd.verify(d, b"other", w))
         self.assertFalse(hd.verify(self.view.address(2), b"tx", w))
-        for pos in (51, 52, 70, 80, 200, len(w) - 70):    # kind, r, counter, chains, auth
+        for pos in (67, 68, 86, 96, 216, len(w) - 70):    # kind, r, counter, chains, auth
             bad = w[:pos] + bytes([w[pos] ^ 1]) + w[pos+1:]
             self.assertFalse(hd.verify(d, b"tx", bad), pos)
-        self.assertFalse(hd.verify(d, b"tx", w[:51] + hd.W16.kind + w[52:]))
+        self.assertFalse(hd.verify(d, b"tx", w[:67] + hd.W16.kind + w[68:]))
 
     def test_sets_do_not_mix(self):
         other = hd.Signer(SEED, n=16, k=8, depth=3)
@@ -271,30 +334,35 @@ class Wots256(unittest.TestCase):
         self.assertFalse(set(other.view.anchors) & set(self.view.anchors))
         # one seed and one anchor key under both sets: different leaves and roots
         a16 = hd.Anchor(b"k" * 32, b"s" * 16, 1)
-        a256 = hd.Anchor(b"k" * 32, b"s" * 16, 1, hd.W256)
+        a256 = hd.LabAnchor(b"k" * 32, b"s" * 16, 1, hd.W256)
         self.assertNotEqual(a16.root, a256.root)
         sig = a256.sign(b"m")
         self.assertEqual(hd.anchor_root_from_sig(sig, b"s" * 16, b"m"), a256.root)
         self.assertIsNone(hd.anchor_root_from_sig(b"\x03" + sig[1:], b"s" * 16, b"m"))
 
     def test_verification_work(self):
-        """Chain calls in one verification: 480 - 240 and 4080 - 2040."""
+        """Chain calls in one verification: 480 - 240 and 4080 - 2040. The
+        W16 chain step is the draft's F, the W256 one the lab label F256."""
         seen = collections.Counter()
-        real = hd.h16
+        real_h16, real_f = hd.h16, ref.F
 
         def counting(label, *parts):
             seen[label] += 1
-            return real(label, *parts)
+            return real_h16(label, *parts)
+
+        def counting_f(*args):
+            seen[b"F"] += 1
+            return real_f(*args)
 
         for wots, label, want in ((hd.W16, b"F", 240), (hd.W256, b"F256", 2040)):
-            cold = hd.Signer(SEED, n=8, k=8, depth=0, wots=wots)
+            cold = hd.Signer(SEED, n=8, k=8, depth=1, wots=wots, create=True)
             w = cold.spend(0, b"tx")
-            hd.h16 = counting
+            hd.h16, ref.F = counting, counting_f
             try:
                 seen.clear()
                 self.assertTrue(hd.verify(cold.view.address(0), b"tx", w))
             finally:
-                hd.h16 = real
+                hd.h16, ref.F = real_h16, real_f
             self.assertEqual(seen[label], want)
 
     def test_no_shared_field_across_spends(self):
@@ -306,16 +374,16 @@ class Wots256(unittest.TestCase):
 def sizes():
     print("\nsizes in bytes (witness only, no tx framing)")
     print("  plain SHRINCS first stateful spend: 596 (548 sig + 48 pk)")
-    cold = hd.Signer(SEED, n=8, k=8, depth=3, wots=hd.W256)
+    cold = hd.Signer(SEED, n=8, k=8, depth=3, wots=hd.W256, create=True)
     print(f"  pooled fast spend, k=8, w=256:      {len(cold.spend(0, b'tx'))}"
           " (16 chains; 2040 chain calls to verify against 240)")
     print("  plain SHRINCS stateless spend:      5825 (5777 sig + 48 pk)")
     for k in (2, 4, 8, 16, 1024):
         levels = k.bit_length() - 1
-        print(f"  pooled fast spend, k={k:<5}        {3 + 48 + 548 + 16*(levels+1)}")
+        print(f"  pooled fast spend, k={k:<5}        {3 + 64 + 548 + 16*(levels+1)}")
     if hd.zk:
         import time
-        cold = hd.Signer(SEED, n=8, k=8, depth=1, account=9)
+        cold = hd.Signer(SEED, n=8, k=8, depth=1, account=9, create=True)
         t0 = time.perf_counter(); w = cold.spend_fallback(0, b"tx")
         t1 = time.perf_counter(); ok = hd.verify_fallback(cold.view.address(0), b"tx", w)
         t2 = time.perf_counter()
