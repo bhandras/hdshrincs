@@ -14,17 +14,30 @@ so the same signature still verifies. The [sighash tests](../tests/test_p2mr.py)
 The games allow adaptive queries. The signer follows the allocation rule and never reuses a one-time key.
 The quantum model allows superposition queries to the public hashes. Wallet requests and replies remain classical.
 
+## What to check in the hash-only wallet
+
+Start with the paper's *The hash-only P2MR wallet* and *Comparison with independent
+addresses*. The proof experiment starts in Appendix A. Its assumptions apply only to
+the variants with a proof fallback.
+
+| Claim | What the argument assumes | Evidence and limits |
+|---|---|---|
+| A fast spend uses a committed key | Sorted branch and leaf hashes bind the opened script | [P2mr.lean](../lean/HdShrincs/P2mr.lean) checks path binding. [P2MR tests](../tests/test_p2mr.py) exercise the encoding. |
+| A view key cannot authorize a fresh spend | Message binding, signature assumptions, disabled slots | Theorems `thm:uf-ho` and `thm:uf-q`. [HashOnly.lean](../lean/HdShrincs/HashOnly.lean) checks the four verifier cases. Draft support for a zero stateless root remains open. |
+| Shared fallback keys remain visible | The ideal game shares these keys and the allocation scheduler | Theorems `thm:unl-ho` and `thm:unl-q`. [Hash-only tests](../tests/test_hashonly.py) illustrate the link. Lean covers only parts of the argument. |
+| A pool serves at most `N` distinct fast addresses | One anchor stays with one address | [Budget.lean](../lean/HdShrincs/Budget.lean) checks the counting argument. The expected fallback rates also assume independent requests and uniform candidate sets. |
+| A restored wallet can spend without its counters | Original parameters and an available stateless key | [Restore tests](../tests/test_bip39.py) cover synthetic backups. [State tests](../tests/test_state.py) cover reservations and restart. The model assumes correct state. |
+
 ## Coverage by variant
 
 | Variant | Classical paper arguments | Quantum paper arguments | Lean |
 |---|---|---|---|
 | Hash-only P2MR (README) | W-UF and W-UNL up to shared fallback keys | Both, with the same leakage | Script binding and four W-UF cases |
 | Native, single proof | W-UF and W-UNL | Open | Merkle binding and two W-UF cases |
-| P2MR with proof fallback | Both open for this encoding | Open | Script binding and [three verifier cases](https://github.com/bhandras/hdshrincs/pull/5) |
-| Native, shared proof across inputs | Single-input theorems do not cover the batch | Open | Size arithmetic and [ordered opening binding](https://github.com/bhandras/hdshrincs/pull/4) |
+| P2MR with proof fallback | Both open for this encoding | Open | Script binding and [three verifier cases](../lean/HdShrincs/ProofLeaf.lean) |
+| Native, shared proof across inputs | Single-input theorems do not cover the batch | Open | Size arithmetic and [ordered opening binding](../lean/HdShrincs/Batch.lean) |
 
-The table includes results from the linked PRs. The [Lean inventory on main](https://github.com/bhandras/hdshrincs/blob/main/lean/README.md)
-lists the merged statements and their hypotheses.
+The [Lean inventory](../lean/README.md) lists the statements and their hypotheses.
 The paper gives conditional arguments. No independent human cryptographic review has been reported.
 The [TeX source](../paper/hdshrincs.tex) uses stable labels such as `thm:uf-ho` for the results below.
 
@@ -62,8 +75,8 @@ Amounts, timing, transaction structure, address reuse and the choice of path rem
 **Quantum privacy limit.** Once another spend reveals the key, the estimated cost of
 finding a 16-byte blind is about `2^64` quantum hash queries for one exposed leaf digest,
 or `2^64 / sqrt(u)` for `u` exposed leaf digests under that same key.
-[Issue #1](https://github.com/bhandras/hdshrincs/issues/1) explains how this could
-link addresses and why the prototype keeps 16 bytes.
+Finding the blind can link addresses. The [paper](../paper/hdshrincs.pdf)
+discusses the cost of a longer blind in `rem:qlevels`.
 
 The proof replaces secret derivations with random functions, then hides unopened leaves
 behind independent digests. Only then can it treat the first revealed position as uniform.
@@ -71,7 +84,7 @@ Rule A lets the signer use the set of candidate indices, occupied indices and fr
 A choice based on position or key contents falls outside that argument.
 
 [Unlink.lean](../lean/HdShrincs/Unlink.lean) checks a projection identity for a fixed,
-injective assignment. The [position lemma PR](https://github.com/bhandras/hdshrincs/pull/3) checks the counting step for a fixed choice.
+injective assignment. [Position.lean](../lean/HdShrincs/Position.lean) checks the counting step for a fixed choice.
 The adaptive argument, joint conditioning needed for the position lemma, oracle replacements,
 probability bounds and quantum analysis remain on paper.
 
@@ -113,3 +126,40 @@ probability bounds and quantum analysis remain on paper.
 
 The paper's *Method* section and [research archive](research/NOTES.md) document earlier
 model reviews, corrections and remaining review limits.
+
+## Reproduce the checks
+
+Use a clean checkout and record `git rev-parse HEAD`. Run the [README example](../README.md#example-usage)
+and compare the serialized witnesses with 753 and 5,886 bytes. The [run guide](RUN.md)
+lists the example commands and the optional proof build.
+
+```sh
+python3.12 -m unittest discover -s tests
+(cd lean && lake build)
+(cd paper && tectonic hdshrincs.tex)
+git diff --check
+```
+
+For the lab variants, run `./build.sh` and repeat the Python suite. Record skips in
+both runs. The proof tests use a stand-in for some checks when the library is absent.
+
+To inspect the formal dependencies, run the following from the repository root
+after building Lean. The check covers selected statements from the paper's Lean table.
+
+```sh
+(cd lean && lake env lean --stdin <<'LEAN'
+import HdShrincs
+#print axioms HdShrincs.script_binding
+#print axioms HdShrincs.HashOnly.forgery_reduces
+#print axioms HdShrincs.Position.revealed_position
+#print axioms HdShrincs.Batch.batch_binding
+#print axioms HdShrincs.ProofLeaf.forgery_reduces
+#print axioms HdShrincs.p2mr_fast_k8
+#print axioms HdShrincs.p2mr_stateless
+LEAN
+)
+```
+
+A successful build checks the stated Lean results under their hypotheses.
+The reductions, sampling model, quantitative bounds and correspondence with
+the implementation still require independent review.
