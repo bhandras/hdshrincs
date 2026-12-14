@@ -51,10 +51,11 @@ The proposed Bitcoin rules and the treatment of disabled key slots remain open.
 
 \section{Introduction}
 
-A signer can send a watch-only wallet a list of independent output roots. The list is simple,
-and each key can spend without competing for capacity. The signer must anticipate the number
-of addresses that will be issued or be available to replenish the list. We ask how to provision
-for the smaller number of addresses that may actually spend.
+A signer can replenish a watch-only wallet's list of independent output roots whenever
+it signs. If a batch lasts until the next signing session, a list is simple and cheap to
+spend from. We study wallets that issue many addresses between signer contacts and
+spend from few of them. Can the signer provision for the number of addresses that
+will spend cheaply while letting the wallet continue to issue addresses?
 
 BIP32 derives non-hardened public keys using elliptic-curve arithmetic. SHRINCS~\cite{shrincs}
 does not offer this operation. Instead we derive new commitments to a fixed set of signing
@@ -71,6 +72,8 @@ studies a separate construction that hides a shared fallback authority. Its addi
 verifier and assumptions apply only to that experiment.
 
 \paragraph{Scope.}
+This is a research prototype. The Bitcoin rules remain proposals, and the security
+arguments depend on the assumptions below.
 Section~\ref{sec:p2mr} describes the wallet. Section~\ref{sec:cost} compares address lists
 and pools. Sections~\ref{sec:model}--\ref{sec:qrom} give the model and the classical and
 quantum arguments. Section~\ref{sec:lean} separates the machine-checked results from
@@ -136,9 +139,11 @@ The pinned SHRINCS verifier accepts both forms. Its draft describes disabling th
 stateful component. Our candidate keys also require support for a disabled stateless
 component (Assumption~\ref{as:slot}). The wallet generates each component separately,
 whereas the draft's key generator produces both roots. A library may therefore reject
-these keys at import. \href{https://github.com/bhandras/hdshrincs/issues/17}{Issue 17}
-tracks the question. Deployment would require P2MR and an active SHRINCS scheme
+these keys at import. Deployment would require P2MR and an active SHRINCS scheme
 that accepts these keys. The prototype's flag and verification cost are placeholders.
+The proposed CHECKSIGMUX leaf version~\texttt{0xc2} permits stack elements of up to
+6{,}000 bytes~\cite{checksigmux}. The fallback signature and its hash type fit in
+one 5{,}778-byte element.
 
 \paragraph{Spending.}
 Check the output being spent against the address tree. For a first fast spend, select
@@ -195,10 +200,13 @@ Section~\ref{sec:lower} gives a heuristic reason to think this is inherent to ha
 
 \section{Comparison with independent addresses}\label{sec:cost}
 
-A list of 1{,}000 independent P2MR roots costs 32{,}000 bytes upfront. In batches
-of 64 it costs 2{,}048 bytes initially and requires 15 more signer contacts, with
-40 roots in the last batch. With $N=64$ and $M=4$, one view key costs fewer bytes
-than 36 roots. Both approaches need a record of issued indices for efficient rescans.
+For 1{,}000 independent keys, the signer generates 1{,}000 stateless roots. The example
+pool uses four stateless roots and 64 stateful anchors. A list of 1{,}000 P2MR roots
+takes 32{,}000 bytes upfront. Batches of 64 require 2{,}048 bytes initially and 15 refills,
+with 40 roots in the last batch. Refills can coincide with signing. The view key
+takes 1{,}125 bytes, less than 36 roots, and needs no refill for issuance.
+
+Both approaches need a record of issued indices for efficient rescans.
 A list also needs the roots themselves or access to the signer to regenerate them.
 
 \paragraph{Witness cost.}
@@ -823,13 +831,13 @@ evaluations find a blind and link two addresses (Remark~\ref{rem:qlevels}). That
 the 16-byte hashes of the signature scheme. A 32-byte blind would raise it for 16 bytes per
 spend.
 \item \textbf{Lower bound.} Section~\ref{sec:lower} is a heuristic, not a theorem.
-\item \textbf{Restore.} The prototype disables the fast path after a restore from seed. It does not
-implement the new pool.
+\item \textbf{Restore.} The prototype disables the fast path after a restore from seed.
 \item \textbf{Disabled slots.} Acceptance by the reference verifier leaves open whether
 the draft will support component-only key generation and a zero stateless root.
 \item \textbf{Consensus.} The native format needs a new output type with two verifiers. The P2MR
-variants need a CHECKSIGMUX scheme flag for SHRINCS, which is not yet assigned. Only the proof
-leaf needs a second opcode, which does not exist, and a way past the 520-byte stack element limit.
+variants need a CHECKSIGMUX scheme flag for SHRINCS, which is not yet assigned. The experimental
+proof leaf uses version~\texttt{0xc0}. It would need a new opcode and an increase to that
+leaf's 520-byte stack element limit.
 Sections~\ref{sec:ho} and~\ref{sec:qrom} cover hash-only P2MR. For P2MR with a proof leaf we
 establish script binding and leave both wallet theorems open.
 \item \textbf{View key leak.} As with BIP32, the holder of $\V$ sees the whole account.
@@ -1264,8 +1272,8 @@ hybrid step must not condition on distinct scripts, that a sentence about key ge
 slot argument was false, and that Lemma~\ref{lem:pos} was false with a marginal condition and
 needs a joint one. These are repaired here and were not refereed again. Its prompts and answers are in \texttt{docs/research/codex/}.
 The hash-only wallet was moved to the front of the paper in draft v0.7.
-The experimental proof analysis is retained separately. The changes to presentation
-and the finite-pool calculation have not received an independent human review.
+The experimental proof analysis is retained separately.
+Nothing here has had human cryptographic review.
 
 \begin{thebibliography}{99}
 \bibitem{shrincs} SHRINCS draft BIP, submitted as bitcoin/bips pull request 2407,

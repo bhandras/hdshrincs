@@ -23,7 +23,7 @@ the variants with a proof fallback.
 | Claim | What the argument assumes | Evidence and limits |
 |---|---|---|
 | A fast spend uses a committed key | Sorted branch and leaf hashes bind the opened script | [P2mr.lean](../lean/HdShrincs/P2mr.lean) checks path binding. [P2MR tests](../tests/test_p2mr.py) exercise the encoding. |
-| A view key cannot authorize a fresh spend | Message binding, signature assumptions, disabled slots | Theorems `thm:uf-ho` and `thm:uf-q`. [HashOnly.lean](../lean/HdShrincs/HashOnly.lean) checks the four verifier cases. [Issue #17](https://github.com/bhandras/hdshrincs/issues/17) tracks the key format. |
+| A view key cannot authorize a fresh spend | Message binding, signature assumptions, disabled slots | Theorems `thm:uf-ho` and `thm:uf-q`. [HashOnly.lean](../lean/HdShrincs/HashOnly.lean) checks the four verifier cases. Draft support for a zero stateless root remains open. |
 | Shared fallback keys remain visible | The ideal game shares these keys and the allocation scheduler | Theorems `thm:unl-ho` and `thm:unl-q`. [Hash-only tests](../tests/test_hashonly.py) illustrate the link. Lean covers only parts of the argument. |
 | A pool serves at most `N` distinct fast addresses | One anchor stays with one address | [Budget.lean](../lean/HdShrincs/Budget.lean) checks the counting argument. The expected fallback rates also assume independent requests and uniform candidate sets. |
 | A restored wallet can spend without its counters | Original parameters and an available stateless key | [Restore tests](../tests/test_bip39.py) cover synthetic backups. [State tests](../tests/test_state.py) cover reservations and restart. The model assumes correct state. |
@@ -34,8 +34,8 @@ the variants with a proof fallback.
 |---|---|---|---|
 | Hash-only P2MR (README) | W-UF and W-UNL up to shared fallback keys | Both, with the same leakage | Script binding and four W-UF cases |
 | Native, single proof | W-UF and W-UNL | Open | Merkle binding and two W-UF cases |
-| P2MR with proof fallback | Both open for this encoding | Open | Script binding and [three verifier cases](https://github.com/bhandras/hdshrincs/pull/5) |
-| Native, shared proof across inputs | Single-input theorems do not cover the batch | Open | Size arithmetic and [ordered opening binding](https://github.com/bhandras/hdshrincs/pull/4) |
+| P2MR with proof fallback | Both open for this encoding | Open | Script binding and [three verifier cases](../lean/HdShrincs/ProofLeaf.lean) |
+| Native, shared proof across inputs | Single-input theorems do not cover the batch | Open | Size arithmetic and [ordered opening binding](../lean/HdShrincs/Batch.lean) |
 
 The [Lean inventory](../lean/README.md) lists the statements and their hypotheses.
 The paper gives conditional arguments. No independent human cryptographic review has been reported.
@@ -75,8 +75,8 @@ Amounts, timing, transaction structure, address reuse and the choice of path rem
 **Quantum privacy limit.** Once another spend reveals the key, the estimated cost of
 finding a 16-byte blind is about `2^64` quantum hash queries for one exposed leaf digest,
 or `2^64 / sqrt(u)` for `u` exposed leaf digests under that same key.
-[Issue #1](https://github.com/bhandras/hdshrincs/issues/1) explains how this could
-link addresses and why the prototype keeps 16 bytes.
+Finding the blind can link addresses. The [paper](../paper/hdshrincs.pdf)
+discusses the cost of a longer blind in `rem:qlevels`.
 
 The proof replaces secret derivations with random functions, then hides unopened leaves
 behind independent digests. Only then can it treat the first revealed position as uniform.
@@ -84,7 +84,7 @@ Rule A lets the signer use the set of candidate indices, occupied indices and fr
 A choice based on position or key contents falls outside that argument.
 
 [Unlink.lean](../lean/HdShrincs/Unlink.lean) checks a projection identity for a fixed,
-injective assignment. The [position lemma PR](https://github.com/bhandras/hdshrincs/pull/3) checks the counting step for a fixed choice.
+injective assignment. [Position.lean](../lean/HdShrincs/Position.lean) checks the counting step for a fixed choice.
 The adaptive argument, joint conditioning needed for the position lemma, oracle replacements,
 probability bounds and quantum analysis remain on paper.
 
