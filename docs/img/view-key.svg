@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 364" role="img">
+<title>The signer sends a 1,125-byte view key and keeps its secrets and counters</title>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6b80"/></marker></defs>
+<rect width="600" height="364" fill="white"/>
+<g font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<text x="24" y="43" font-size="25" fill="#24354c" font-weight="bold">Signer</text>
+<path d="M136 35L296 35" stroke="#5b6b80" stroke-width="2.5" fill="none" marker-end="url(#arr)"/>
+<text x="576" y="43" font-size="25" fill="#24354c" text-anchor="end" font-weight="bold">Watch-only wallet</text>
+<rect x="24" y="76" width="552" height="260" rx="12" fill="white" stroke="#dbe2ea" stroke-width="2"/>
+<text x="48" y="115" font-size="22" fill="#00745f">64 anchor roots</text>
+<text x="552" y="115" font-size="22" fill="#00745f" text-anchor="end" font-weight="bold">1,024 B</text>
+<text x="48" y="158" font-size="22" fill="#994414">4 fallback roots</text>
+<text x="552" y="158" font-size="22" fill="#994414" text-anchor="end" font-weight="bold">64 B</text>
+<text x="48" y="201" font-size="22" fill="#24354c">Chain code</text>
+<text x="552" y="201" font-size="22" fill="#24354c" text-anchor="end" font-weight="bold">32 B</text>
+<text x="48" y="244" font-size="22" fill="#24354c">Pool parameters</text>
+<text x="552" y="244" font-size="22" fill="#24354c" text-anchor="end" font-weight="bold">5 B</text>
+<path d="M48 269L552 269" stroke="#dbe2ea" stroke-width="2" fill="none"/>
+<text x="48" y="312" font-size="25" fill="#24354c" font-weight="bold">View key</text>
+<text x="552" y="312" font-size="25" fill="#24354c" text-anchor="end" font-weight="bold">1,125 B</text>
+</g>
+</svg>

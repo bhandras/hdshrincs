@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 451" role="img">
+<title>Spending from address 7 with anchor 12 needs four sibling hashes</title>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6b80"/></marker></defs>
+<rect width="600" height="451" fill="white"/>
+<g font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<text x="24" y="40" font-size="25" fill="#24354c" font-weight="bold">Address 7</text>
+<text x="576" y="40" font-size="21" fill="#5b6b80" text-anchor="end">Output root</text>
+<path d="M45 282L74 222" stroke="#00745f" stroke-width="5" fill="none"/>
+<path d="M103 282L74 222" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M161 282L190 222" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M219 282L190 222" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M277 282L306 222" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M335 282L306 222" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M393 282L422 222" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M451 282L422 222" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M74 222L132 162" stroke="#00745f" stroke-width="5" fill="none"/>
+<path d="M190 222L132 162" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M306 222L364 162" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M422 222L364 162" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M132 162L248 102" stroke="#00745f" stroke-width="5" fill="none"/>
+<path d="M364 162L248 102" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M248 102L389 50" stroke="#00745f" stroke-width="5" fill="none"/>
+<path d="M530 102L389 50" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M530 102L530 313" stroke="#994414" stroke-width="2" fill="none"/>
+<path d="M45 282L45 313" stroke="#00745f" stroke-width="2" fill="none"/>
+<path d="M103 282L103 313" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M161 282L161 313" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M219 282L219 313" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M277 282L277 313" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M335 282L335 313" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M393 282L393 313" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M451 282L451 313" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<circle cx="45" cy="282" r="10" fill="#00745f"/>
+<circle cx="103" cy="282" r="18" fill="#205dc2"/>
+<text x="103" y="289" font-size="20" fill="white" text-anchor="middle" font-weight="bold">1</text>
+<circle cx="161" cy="282" r="7" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="219" cy="282" r="7" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="277" cy="282" r="7" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="335" cy="282" r="7" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="393" cy="282" r="7" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="451" cy="282" r="7" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="74" cy="222" r="10" fill="#00745f"/>
+<circle cx="190" cy="222" r="18" fill="#205dc2"/>
+<text x="190" y="229" font-size="20" fill="white" text-anchor="middle" font-weight="bold">2</text>
+<circle cx="306" cy="222" r="7" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="422" cy="222" r="7" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="132" cy="162" r="10" fill="#00745f"/>
+<circle cx="364" cy="162" r="18" fill="#205dc2"/>
+<text x="364" y="169" font-size="20" fill="white" text-anchor="middle" font-weight="bold">3</text>
+<circle cx="248" cy="102" r="10" fill="#00745f"/>
+<circle cx="530" cy="102" r="18" fill="#205dc2"/>
+<text x="530" y="109" font-size="20" fill="white" text-anchor="middle" font-weight="bold">4</text>
+<circle cx="389" cy="50" r="10" fill="#24354c"/>
+<rect x="21" y="313" width="48" height="42" rx="6" fill="#00745f" stroke="#00745f" stroke-width="1.5"/>
+<text x="45" y="341" font-size="21" fill="white" text-anchor="middle" font-weight="bold">12</text>
+<rect x="79" y="313" width="48" height="42" rx="6" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="103" y="341" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">48</text>
+<rect x="137" y="313" width="48" height="42" rx="6" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="161" y="341" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">32</text>
+<rect x="195" y="313" width="48" height="42" rx="6" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="219" y="341" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">37</text>
+<rect x="253" y="313" width="48" height="42" rx="6" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="277" y="341" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">51</text>
+<rect x="311" y="313" width="48" height="42" rx="6" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="335" y="341" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">43</text>
+<rect x="369" y="313" width="48" height="42" rx="6" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="393" y="341" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">28</text>
+<rect x="427" y="313" width="48" height="42" rx="6" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="451" y="341" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">18</text>
+<rect x="483" y="313" width="94" height="42" rx="6" fill="#f6e6dc" stroke="#994414" stroke-width="1.5"/>
+<text x="530" y="341" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">Key 2</text>
+<text x="248" y="387" font-size="21" fill="#00745f" text-anchor="middle" font-weight="bold">Eight anchor scripts</text>
+<text x="530" y="387" font-size="20" fill="#994414" text-anchor="middle" font-weight="bold">Fallback</text>
+<text x="300" y="430" font-size="22" fill="#205dc2" text-anchor="middle" font-weight="bold">1–4   Sibling hashes in the witness</text>
+</g>
+</svg>

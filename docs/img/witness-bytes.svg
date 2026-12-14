@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 413" role="img">
+<title>First-spend witness sizes and the 146 extra bytes on the fast path</title>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6b80"/></marker></defs>
+<rect width="600" height="413" fill="white"/>
+<g font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<text x="24" y="39" font-size="25" fill="#24354c" font-weight="bold">Witness size on the first spend</text>
+<text x="24" y="88" font-size="22" fill="#24354c">Independent key (estimate)</text>
+<text x="576" y="88" font-size="22" fill="#5b6b80" text-anchor="end" font-weight="bold">607 B</text>
+<rect x="24" y="100" width="552" height="18" rx="4" fill="#f4f6f9"/>
+<rect x="24" y="100" width="56.93" height="18" rx="4" fill="#5b6b80"/>
+<text x="24" y="162" font-size="22" fill="#24354c">HD-SHRINCS fast path</text>
+<text x="576" y="162" font-size="22" fill="#00745f" text-anchor="end" font-weight="bold">753 B</text>
+<rect x="24" y="174" width="552" height="18" rx="4" fill="#f4f6f9"/>
+<rect x="24" y="174" width="70.62" height="18" rx="4" fill="#00745f"/>
+<text x="24" y="236" font-size="22" fill="#24354c">HD-SHRINCS fallback</text>
+<text x="576" y="236" font-size="22" fill="#994414" text-anchor="end" font-weight="bold">5,886 B</text>
+<rect x="24" y="248" width="552" height="18" rx="4" fill="#f4f6f9"/>
+<rect x="24" y="248" width="552.0" height="18" rx="4" fill="#994414"/>
+<path d="M24 294L576 294" stroke="#dbe2ea" stroke-width="2" fill="none"/>
+<text x="114" y="342" font-size="26" fill="#205dc2" text-anchor="middle" font-weight="bold">128 B</text>
+<text x="114" y="381" font-size="20" fill="#24354c" text-anchor="middle">Four hashes</text>
+<text x="306" y="342" font-size="26" fill="#7441ae" text-anchor="middle" font-weight="bold">18 B</text>
+<text x="306" y="381" font-size="20" fill="#24354c" text-anchor="middle">Blind in script</text>
+<text x="505" y="342" font-size="26" fill="#00745f" text-anchor="middle" font-weight="bold">146 B</text>
+<text x="505" y="381" font-size="20" fill="#24354c" text-anchor="middle">Extra bytes</text>
+<text x="211" y="342" font-size="24" fill="#5b6b80" text-anchor="middle">+</text>
+<text x="405" y="342" font-size="24" fill="#5b6b80" text-anchor="middle">=</text>
+</g>
+</svg>

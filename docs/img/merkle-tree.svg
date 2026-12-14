@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 354" role="img">
+<title>One anchor with four one-time keys at depths one, two, three and three</title>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6b80"/></marker></defs>
+<rect width="600" height="354" fill="white"/>
+<g font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<text x="24" y="39" font-size="25" fill="#24354c" font-weight="bold">Inside one anchor</text>
+<path d="M93 93L231 159" stroke="#9aa8ba" stroke-width="3" fill="none"/>
+<path d="M93 93L93 262" stroke="#00745f" stroke-width="3" fill="none"/>
+<circle cx="93" cy="93" r="10" fill="#24354c" stroke="#24354c" stroke-width="3"/>
+<path d="M231 159L369 225" stroke="#9aa8ba" stroke-width="3" fill="none"/>
+<path d="M231 159L231 262" stroke="#9aa8ba" stroke-width="3" fill="none"/>
+<circle cx="231" cy="159" r="10" fill="white" stroke="#24354c" stroke-width="3"/>
+<path d="M369 225L507 285" stroke="#9aa8ba" stroke-width="3" fill="none"/>
+<path d="M369 225L369 262" stroke="#9aa8ba" stroke-width="3" fill="none"/>
+<circle cx="369" cy="225" r="10" fill="white" stroke="#24354c" stroke-width="3"/>
+<text x="117" y="90" font-size="21" fill="#24354c">16-byte root</text>
+<rect x="35" y="257" width="116" height="46" rx="8" fill="#00745f" stroke="#00745f" stroke-width="1.5"/>
+<text x="93" y="288" font-size="22" fill="white" text-anchor="middle" font-weight="bold">Key 1</text>
+<text x="93" y="335" font-size="21" fill="#24354c" text-anchor="middle">548 B</text>
+<rect x="173" y="257" width="116" height="46" rx="8" fill="#f4f6f9" stroke="#9aa8ba" stroke-width="1.5"/>
+<text x="231" y="288" font-size="22" fill="#24354c" text-anchor="middle" font-weight="bold">Key 2</text>
+<text x="231" y="335" font-size="21" fill="#24354c" text-anchor="middle">564 B</text>
+<rect x="311" y="257" width="116" height="46" rx="8" fill="#f4f6f9" stroke="#9aa8ba" stroke-width="1.5"/>
+<text x="369" y="288" font-size="22" fill="#24354c" text-anchor="middle" font-weight="bold">Key 3</text>
+<text x="369" y="335" font-size="21" fill="#24354c" text-anchor="middle">580 B</text>
+<rect x="449" y="257" width="116" height="46" rx="8" fill="#f4f6f9" stroke="#9aa8ba" stroke-width="1.5"/>
+<text x="507" y="288" font-size="22" fill="#24354c" text-anchor="middle" font-weight="bold">Key 4</text>
+<text x="507" y="335" font-size="21" fill="#24354c" text-anchor="middle">580 B</text>
+</g>
+</svg>

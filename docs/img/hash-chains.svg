@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 336" role="img">
+<title>Two signatures reveal different positions on one of the 32 chains</title>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6b80"/></marker></defs>
+<rect width="600" height="336" fill="white"/>
+<g font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<text x="24" y="45" font-size="25" fill="#24354c" font-weight="bold">First signature reveals position 9</text>
+<path d="M38 114L563 114" stroke="#dbe2ea" stroke-width="4" fill="none"/>
+<path d="M353 114L563 114" stroke="#00745f" stroke-width="4" fill="none"/>
+<circle cx="38" cy="114" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<text x="38" y="88" font-size="20" fill="#24354c" text-anchor="middle" font-weight="bold">0</text>
+<circle cx="73" cy="114" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="108" cy="114" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="143" cy="114" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="178" cy="114" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<text x="178" y="88" font-size="20" fill="#24354c" text-anchor="middle" font-weight="bold">4</text>
+<circle cx="213" cy="114" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="248" cy="114" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="283" cy="114" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="318" cy="114" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="353" cy="114" r="14" fill="#00745f" stroke="#00745f" stroke-width="2"/>
+<text x="353" y="88" font-size="20" fill="#24354c" text-anchor="middle" font-weight="bold">9</text>
+<circle cx="388" cy="114" r="9" fill="white" stroke="#00745f" stroke-width="2"/>
+<circle cx="423" cy="114" r="9" fill="white" stroke="#00745f" stroke-width="2"/>
+<circle cx="458" cy="114" r="9" fill="white" stroke="#00745f" stroke-width="2"/>
+<circle cx="493" cy="114" r="9" fill="white" stroke="#00745f" stroke-width="2"/>
+<circle cx="528" cy="114" r="9" fill="white" stroke="#00745f" stroke-width="2"/>
+<circle cx="563" cy="114" r="9" fill="white" stroke="#00745f" stroke-width="2"/>
+<text x="563" y="88" font-size="20" fill="#24354c" text-anchor="middle" font-weight="bold">15</text>
+<text x="24" y="179" font-size="25" fill="#24354c" font-weight="bold">A second signature reveals position 4</text>
+<path d="M38 248L563 248" stroke="#dbe2ea" stroke-width="4" fill="none"/>
+<path d="M178 248L563 248" stroke="#dc3c3d" stroke-width="4" fill="none"/>
+<circle cx="38" cy="248" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<text x="38" y="222" font-size="20" fill="#24354c" text-anchor="middle" font-weight="bold">0</text>
+<circle cx="73" cy="248" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="108" cy="248" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="143" cy="248" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="178" cy="248" r="14" fill="#dc3c3d" stroke="#dc3c3d" stroke-width="2"/>
+<text x="178" y="222" font-size="20" fill="#24354c" text-anchor="middle" font-weight="bold">4</text>
+<circle cx="213" cy="248" r="9" fill="white" stroke="#dc3c3d" stroke-width="2"/>
+<circle cx="248" cy="248" r="9" fill="white" stroke="#dc3c3d" stroke-width="2"/>
+<circle cx="283" cy="248" r="9" fill="white" stroke="#dc3c3d" stroke-width="2"/>
+<circle cx="318" cy="248" r="9" fill="white" stroke="#dc3c3d" stroke-width="2"/>
+<circle cx="353" cy="248" r="14" fill="#00745f" stroke="#00745f" stroke-width="2"/>
+<text x="353" y="222" font-size="20" fill="#24354c" text-anchor="middle" font-weight="bold">9</text>
+<circle cx="388" cy="248" r="9" fill="white" stroke="#dc3c3d" stroke-width="2"/>
+<circle cx="423" cy="248" r="9" fill="white" stroke="#dc3c3d" stroke-width="2"/>
+<circle cx="458" cy="248" r="9" fill="white" stroke="#dc3c3d" stroke-width="2"/>
+<circle cx="493" cy="248" r="9" fill="white" stroke="#dc3c3d" stroke-width="2"/>
+<circle cx="528" cy="248" r="9" fill="white" stroke="#dc3c3d" stroke-width="2"/>
+<circle cx="563" cy="248" r="9" fill="white" stroke="#dc3c3d" stroke-width="2"/>
+<text x="563" y="222" font-size="20" fill="#24354c" text-anchor="middle" font-weight="bold">15</text>
+<text x="300" y="309" font-size="22" fill="#24354c" text-anchor="middle">Anyone can hash forward from 4 to 15.</text>
+</g>
+</svg>
