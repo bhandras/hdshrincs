@@ -694,6 +694,14 @@ before a quantum adversary exists, at no cost to the option path.
 This section restates both theorems for the hash-only P2MR mode of Section~\ref{sec:p2mr}. The
 proof system and $\F$ are not used, so Assumptions~\ref{as:zk}--\ref{as:hprf} are not needed.
 
+\paragraph{Message freshness.}
+In Definition~\ref{def:uf}, the message $m$ for a hash-only P2MR spend is the byte string
+$\mathsf{SigMsg}(\mathtt{hash\_type},1)$ of BIP341, including the hash type.
+The signed digest $\mathsf{S}(\ell,m)$ also commits to the leaf hash $\ell$ and the scheme flag.
+For a fixed address index $i$, changing only the transaction outputs under
+\texttt{SIGHASH\_NONE} leaves $m$ unchanged. A signature that still verifies after this change
+therefore covers the same pair $(i,m)$ and does not win the game.
+
 \paragraph{The scheme.} Three tagged 32-byte hashes: $\mathsf{L}(s)$ for a leaf script,
 $\mathsf{B}(x,y)$ for a branch, which sorts its two inputs before hashing, and $\mathsf{S}(\ell,m)$
 for the signed message. $\mathsf{Gen}$ samples $C$, $N$ anchor secrets and $M$ stateless secrets,
