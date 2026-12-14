@@ -42,6 +42,7 @@ use hash-only P2MR. Their wallet parameters vary.
 | [examples/05_p2mr.py](../examples/05_p2mr.py) | P2MR (BIP 360) script trees: CHECKSIGMUX key leaves with hypothetical scheme flags, and a hypothetical proof opcode. Witness stack items, fee bump, fallback, size table. |
 | [examples/06_hash_only.py](../examples/06_hash_only.py) | Hash-only mode. Fast spend, then stateless spends from a seed-only restore, which spends link, and a size table. Needs no `./build.sh`. |
 | [examples/07_bip39_restore.py](../examples/07_bip39_restore.py) | BIP39 words to a wallet, a restore with the original parameters, what the restored wallet can and must not do. Needs no `./build.sh`. |
+| [examples/08_compare.py](../examples/08_compare.py) | Compare [address lists and pool costs](COSTS.md#how-often-does-the-fallback-matter). Optional `--timings` runs the reference code. |
 
 ## Lean and paper
 
