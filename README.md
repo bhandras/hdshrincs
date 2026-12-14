@@ -1,75 +1,80 @@
 # HD-SHRINCS
 
-**BIP32-style watch-only address derivation for hash-based signatures.**
+HD-SHRINCS lets a watch-only wallet issue fresh Bitcoin addresses
+while the signer stays offline. It uses [SHRINCS][shrincs], a
+proposed hash-based signature scheme for Bitcoin.
 
-A signer with a wallet seed can generate a [SHRINCS][shrincs] key
-pair for each index and reproduce it later. A watch-only wallet needs
-to issue fresh addresses without access to that seed or the signer.
+With [BIP32](https://bips.dev/32/), the wallet can derive non-hardened
+child public keys from an extended public key (xpub).
+SHRINCS has no equivalent. The signer can generate a key pair for
+each index from a single seed and reproduce it later, but the
+watch-only wallet doesn't have that seed.
 
-With [BIP32](https://bips.dev/32/), an extended public key (xpub) lets
-the wallet derive non-hardened child public keys. SHRINCS has no
-equivalent operation. HD-SHRINCS gives the wallet a **view key** for
-deriving addresses from a fixed pool of public keys.
+HD-SHRINCS leaves the choice of signing key open until the first
+spend. The signer exports a **view key** for a fixed pool of public
+keys. From that one view key the wallet can derive up to 2³²
+addresses per account, each committing to several keys from the pool.
 
-The view key covers up to 2³² addresses per account. Issuing an
-address consumes no one-time keys. The signer reserves a key on the
-first fast spend from that address.
+> **Research only. Never use real funds or wallet backups.** The
+> prototype uses proposed Bitcoin rules and the SHRINCS reference
+> code. It has had no independent human cryptographic review.
 
-The first fast spend adds **146 witness bytes** over a single SHRINCS key in the same
-output format. A larger stateless signature lets the wallet spend after it exhausts
-the available keys or loses its signing state.
-
-> **Research only. Never use real funds or wallet backups.** The prototype uses hypothetical Bitcoin
-> rules. The anchor and stateless signatures are the SHRINCS draft's, made with its reference code.
-> It has had no independent human cryptographic review.
-
-[Explainer](docs/EXPLAINER.md) · [Example usage](#example-usage) ·
-[FAQ](#faq) · [Security](#security-and-formal-verification) ·
+**[Read the illustrated explainer](docs/EXPLAINER.md)** ·
+[Example usage](#example-usage) · [FAQ](#faq) ·
+[Security](#security-and-formal-verification) ·
 [Paper](paper/hdshrincs.pdf) · [Specification](docs/SPEC.md)
 
 ## How it works
 
-Each receiving address commits to a Pay to Merkle Root (P2MR) script tree.
+In the [example below](#example-usage), the signer creates 64 small
+trees of one-time signing keys, called **anchors**, and four stateless
+fallback keys. Their public roots, a chain code and the pool parameters
+make up the 1,125-byte view key.
 
-1. **View key.** The signer creates `N` small trees of one-time signing keys, called
-   *anchors*, and `M` stateless fallback keys. It exports their public roots, a chain
-   code and the pool parameters.
-2. **Address derivation.** For each index, the view key determines `K` distinct candidate
-   anchors and one fallback key. A 16-byte value derived for each leaf makes its
-   commitment specific to that address. The wallet commits to all the leaves in one output.
-3. **Fast spend.** The signer selects an unassigned candidate uniformly at random and
-   reserves it for that address. The witness includes the signature, the selected key's
-   script and a Merkle path to the output root.
-4. **Fallback.** If the address has no available candidate, or the signer has lost
-   its state, the signer can use the stateless key committed to by that address.
+For each address index, the watch-only wallet uses the view key to
+select eight candidate anchors and one fallback key. It builds a
+Pay to Merkle Root (P2MR) output with one script per choice. Each
+script includes a 16-byte value specific to that address and script,
+so a shared key looks different in each commitment.
 
-With `N = 64` and `K = 8`, at most 64 distinct addresses can use the fast path.
-An address may need the fallback sooner if other addresses have already claimed
-all eight of its candidates.
+Even after a payment arrives, the signer hasn't reserved an anchor
+for that address.
+
+Take [addresses 7 and 14](docs/EXPLAINER.md#two-addresses-one-pool).
+Both list anchor 12. When we first spend from address 7, the signer
+chooses uniformly at random among its free candidates. Suppose it
+picks 12. That anchor now belongs to address 7 for good. If we spend
+from address 14 next, the signer still has seven choices.
+
+On this **fast path**, the witness contains a signature, the chosen
+script and a Merkle path showing that the script belongs to the
+output. If all eight candidates are taken, the signer can use the
+larger **stateless fallback** signature. That also works if the
+signer loses its record of which one-time keys it used.
 
 ## Why not send addresses in advance?
 
-A signer can send more addresses whenever it signs. If a batch lasts until
-the next signing session, use a list. Independent keys cost less to spend.
+If a batch of addresses lasts until the next signing session, use a
+list. The signer can send another batch whenever it signs, and each
+address costs less to spend from.
 
-HD-SHRINCS fits a wallet that issues many addresses between signer contacts
-and spends from few of them. For 1,000 independent keys, the signer generates
-1,000 stateless roots. The example wallet generates four, plus 64 stateful
-anchors. Its 1,125-byte view key lets the wallet derive all 1,000 addresses
-without a refill.
+HD-SHRINCS makes sense when the wallet issues many addresses
+between signing sessions but spends from few of them. Preparing
+1,000 independent SHRINCS keys means computing 1,000 stateless roots.
+The view key above lets the wallet issue 1,000 addresses with just
+four stateless roots and 64 anchors.
 
-If only 20 addresses ever spend, the signer needs at most 20 anchors. If all
-1,000 spend, at least 936 must use the 5,886-byte fallback. Spends that use
-the same fallback key are linkable.
-
-The [wallet specification](docs/SPEC.md) shows how two addresses can share
-candidates and still spend with different keys.
+If we spend from only 20 of those addresses, we'll use at most
+20 anchors. Spend from all 1,000 and at least 936 will need the
+fallback. Each fallback takes 5,886 witness bytes, and anyone can
+link spends that reveal the same fallback key.
 
 ## Example usage
 
-Run this Python 3.12 example from the repository root. It uses only the standard
-library, a public test seed and synthetic transactions. It takes about 20 seconds:
-the stateless keys and signature use the SHRINCS reference code, which is slow in Python.
+Run this example from the repository root with Python 3.12. It uses
+only the standard library, a public test seed and synthetic
+transactions. Allow about 20 seconds for the reference implementation
+to generate the keys and sign.
 
 ```python
 from hashlib import sha256
@@ -110,13 +115,19 @@ assert hd.verify(output, txc, witness)
 print(p2mr.witness_size(witness))  # 5886
 ```
 
-The signer records each one-time key before it signs. With `create=True` and no store, as here,
-the record lives in memory. A wallet passes `store=state.FileStore(path)` and sets `create=True`
-only on its first run. Without its record a signer has only the fallback, and recreating one from
-the seed with `create=True` risks reusing one-time keys. The
-[restore example](examples/07_bip39_restore.py) shows why this matters.
+The signer records each one-time key before using it. Here the
+record lives in memory and disappears when the program exits. To
+keep it across runs, pass `store=state.FileStore(path)` and set
+`create=True` only when creating a new wallet.
 
-Run the full example to see which fallback spends a chain observer can link.
+**Never restore a used seed with `create=True`.** That starts the
+counters over and can cause the signer to reuse a one-time key.
+If the record is gone, use `restored=True` as in the second spend.
+The [restore example](examples/07_bip39_restore.py) shows what can
+go wrong.
+
+To see which fallback spends an observer can link, run the full
+example.
 
 ```sh
 python3 examples/06_hash_only.py
@@ -124,9 +135,10 @@ python3 examples/06_hash_only.py
 
 ## Performance and trade-offs
 
-The encoded view key takes `37 + 16(N + M)` bytes, or **1,125 bytes** in this example.
-With `K` fixed, each additional anchor costs 16 bytes in the view key and leaves
-the fast witness size unchanged.
+The first fast spend costs **146 witness bytes** more than spending
+from a single SHRINCS key in the same output format. Four hashes in
+the Merkle path account for 128 bytes. The other 18 pay for the
+address-specific value and the script instructions that carry it.
 
 | Spend | Serialized witness | Per input |
 |---|---:|---:|
@@ -135,104 +147,130 @@ the fast witness size unchanged.
 | HD-SHRINCS, first fast spend | 753 B | 229.25 vB |
 | HD-SHRINCS, hash-only fallback | 5,886 B | 1,512.50 vB |
 
-The extra **146 bytes** over plain SHRINCS pay for four 32-byte hashes and 18 bytes
-of script that hide the key behind a per-address random value.
-[Measurements](docs/COSTS.md) cover whole transactions, fee bumps and fallback rates.
+With eight candidates per address, each extra anchor adds 16 bytes
+to the view key and nothing to the witness. For `N` anchors and `M`
+fallback keys, the view key takes `37 + 16(N + M)` bytes.
+
+The [measurements](docs/COSTS.md) cover whole transactions, fee
+bumps and how often the wallet needs the fallback.
 
 ## FAQ
 
 ### Is this a drop-in replacement for a BIP32 xpub?
 
-No. A BIP32 xpub supports recursive public derivation. An HD-SHRINCS view key
-derives addresses by combining precomputed commitments. Its size grows with the
-number of distinct addresses that can use the fast path.
+No. With BIP32 you can derive a child xpub and hand it to someone
+who needs to watch just that branch. An HD-SHRINCS view key covers
+one account and draws on the same pool for every address.
 
 ### Why not keep a Schnorr xpub and add one post-quantum backup key?
 
-A Schnorr path keeps spends small, but anyone who can break Schnorr can bypass
-the backup while that path remains valid. Spending through a shared backup key
-also links those spends. HD-SHRINCS uses a distinct hash-based anchor for each
-address that takes the fast path.
+A Schnorr path keeps spends small. But as long as either key can
+spend the coins, anyone who breaks Schnorr can bypass the backup.
+Using the same backup key across addresses also links the spends
+that reveal it.
 
 ### What can an observer link?
 
-The view-key holder can track the entire account. For other observers, fast spends
-from distinct addresses reveal different anchors. Two hash-only fallback spends
-that use the same stateless key reveal that link. The example uses four such keys.
-Amounts, timing and transaction history can still link payments.
+Anyone with the view key can track the whole account. Other
+observers see which keys the signer reveals on-chain.
+
+Take addresses 7 and 14 again. They share three candidates, yet
+on the fast path each reveals a different anchor. If both fall
+back, anyone can see key 2 in both witnesses. Amounts, timing and
+transaction history can also link payments.
 
 ### What happens when the pool runs out?
 
-Address derivation continues. If no candidate is free, `spend()` raises `LookupError`.
-The caller can use `spend_stateless()`. A pool cannot be extended. Changing
-`N` creates a new account with a new view key. Existing addresses keep their
-original candidates.
+The wallet can keep issuing addresses. When none of an address's
+candidates are free, `spend()` raises `LookupError` and the caller
+can use `spend_stateless()`.
+
+You can't add anchors to an existing pool because the signer uses
+the pool size `N` to derive the keys. Increasing it gives you a new
+account with a new view key. Existing addresses keep their original
+candidates.
 
 ### Can I bump the fee?
 
-Yes. With the example's depth of three, an address gets four fast signatures,
-including the original spend. They use different one-time keys under the same anchor.
-Further signatures require the fallback.
+Yes. In the example, each anchor has four one-time keys at depth
+three. The original signature uses the first key, leaving three for
+replacements or later spends from the same address. After that,
+you'll need the fallback.
 
 ### Can I recover from BIP39 words?
 
-With the original wallet parameters and any passphrase, the words
-let the signer recreate the keys and addresses. To find payments, a
-wallet must still scan the blockchain for matching outputs. The
-prototype derives the output scripts but has no blockchain scanner.
+With the original wallet parameters and any passphrase you used,
+the words let you reconstruct the keys and addresses. To find out
+whether anyone paid address 7, you still have to scan the blockchain
+for its output script. The prototype derives those scripts but leaves
+scanning to the wallet.
 
-The words cannot tell the signer which one-time keys it has used.
-A signer restored without that record must use the fallback.
-See [Recovery](docs/RECOVERY.md).
+A scan can miss a signature. If you signed a fee bump and never
+broadcast it, you used a one-time key without leaving any trace on
+the blockchain. That's why a signer [restored without its signing
+record](docs/RECOVERY.md) must use the fallback.
 
 ### Could this run on Bitcoin today?
 
-No. The examples use synthetic transactions. Bitcoin would need [P2MR](https://bips.dev/360/)
-and a SHRINCS scheme flag for [CHECKSIGMUX](https://github.com/pqc-workgroup/CHECKSIGMUX),
-whose leaves allow stack elements of up to 6,000 bytes instead of the
-[520-byte limit](https://bips.dev/342/). CHECKSIGMUX assigns no scheme flags yet, so the
-prototype's flags are placeholders. As drafted, CHECKSIGMUX accepts any non-empty signature for
-a key with an undefined flag, so until a SHRINCS flag is active these leaves would be
-anyone-can-spend.
+No. The examples assume [P2MR](https://bips.dev/360/) and
+[CHECKSIGMUX][mux], which would raise the [520-byte limit][limit]
+on stack elements to 6,000 bytes for these scripts. That's enough
+for a stateless SHRINCS signature.
+
+Bitcoin would also need an active scheme flag for SHRINCS. The
+CHECKSIGMUX draft hasn't assigned any flags yet, so the prototype
+uses placeholders. Under the draft rules, any non-empty signature
+passes for an undefined flag. **Anyone could spend those outputs.**
 
 ### Does HD-SHRINCS need its own soft fork?
 
-No extra consensus rule is needed if P2MR and SHRINCS are active and the
-scheme accepts a key with a zero stateless root. The wallet handles derivation
-and allocation. Nodes verify one script path. The pinned verifier accepts it,
-but the draft does not specify this use. Its key generator produces both
-roots together. This wallet generates them separately, so a library that
-enforces the draft's signing rules may reject the keys.
+If Bitcoin activates P2MR and SHRINCS, the remaining question is
+whether the SHRINCS rules allow a public key with a zero stateless
+root. If they do, HD-SHRINCS needs no further consensus change.
+The wallet handles address derivation and anchor selection, and a
+node verifies just the script path the signer used.
+
+The [reference verifier][reference] accepts a zero stateless root,
+but the draft leaves this use unspecified. Its key generator creates
+both roots together. HD-SHRINCS generates them separately, so a
+library that enforces the draft's signing rules may reject these keys.
 
 ### Why does the paper say 679 bytes?
 
-The native research format in the paper has a 679-byte first fast witness
-before Bitcoin framing. This guide uses a P2MR script tree, which takes 753 bytes
-including framing. The [design guide](docs/DESIGN.md) compares the formats.
+The paper measures the first fast witness in a native research format,
+before Bitcoin framing. Encoding the spend in a P2MR script tree and
+including the framing brings it to 753 bytes. The
+[design guide](docs/DESIGN.md) compares the formats.
 
 ## Security and formal verification
 
-The [paper](paper/hdshrincs.pdf) analyzes two properties for a single wallet.
-Can a view-key holder forge a spend? Can an observer without the view key link
-spends beyond what shared fallback keys and the allocation policy reveal?
+The [paper](paper/hdshrincs.pdf) asks two questions about a single
+wallet. Could someone with the view key forge a spend? Without that
+key, could an observer link spends beyond what the shared fallback
+keys and the signer's choice of anchors already reveal?
 
-For hash-only P2MR, the paper considers classical and quantum adversaries.
-[Lean](lean/README.md) checks parts of the argument, including Merkle binding and
-the verifier cases. The probability bounds and the adaptive privacy argument
-remain on paper. [Proof coverage](docs/PROOFS.md) lists the assumptions and open
+For hash-only P2MR, the analysis covers classical and quantum
+adversaries. [Lean](lean/README.md) checks parts of the argument,
+including Merkle binding and the verifier cases. The probability
+bounds and the adaptive privacy argument remain on paper.
+[Proof coverage](docs/PROOFS.md) lists the assumptions and open
 questions for each variant.
 
 ## Further reading
 
-- [HD-SHRINCS explained](docs/EXPLAINER.md) introduces SHRINCS and the wallet with diagrams.
-- [Wallet specification](docs/SPEC.md) covers address derivation, signing and verification.
-- [Recovery](docs/RECOVERY.md) explains which state the seed can recover.
-- [Run the examples](docs/RUN.md) gives the commands for the Python prototype.
-- [Lab reference](docs/LAB.md) covers byte layouts and experimental formats.
-  [Research notes](docs/research/NOTES.md) record earlier designs and review history.
-- The [SHRINCS draft BIP](https://github.com/bitcoin/bips/pull/2407), as submitted to bitcoin/bips,
-  at head `7bfbd44`: specification `bip-XXXX.md`, reference code `bip-XXXX/impl/shrincs.py`, state
-  guide `bip-XXXX/docs/state.md`. The text was staged at [SHRINCS/shrincs-bip](https://github.com/SHRINCS/shrincs-bip).
+- [HD-SHRINCS explained](docs/EXPLAINER.md) walks through two
+  addresses with diagrams.
+- [Wallet specification](docs/SPEC.md) gives the derivation, signing
+  and verification rules.
+- [Recovery](docs/RECOVERY.md) includes a backup checklist.
+- [Run the examples](docs/RUN.md) lists the Python commands.
+- [Lab reference](docs/LAB.md) covers experimental formats and byte
+  layouts. The [research notes](docs/research/NOTES.md) trace earlier
+  designs and reviews.
+- [SHRINCS draft BIP](https://github.com/bitcoin/bips/pull/2407)
+  includes the [specification][shrincs], [reference code][reference]
+  and [state guide][state] at `7bfbd44`. The authors staged the text
+  at [SHRINCS/shrincs-bip](https://github.com/SHRINCS/shrincs-bip).
 
 ## License
 
@@ -248,3 +286,7 @@ its `AGPL-3.0-only` terms before redistributing that library.
 
 [vole]: https://github.com/TalosLogic/libtalos_voleith/blob/f5cd17b2832d88313b80931714bf90f5dd6c372b/LICENSE
 [shrincs]: https://github.com/bitcoin/bips/blob/7bfbd44/bip-XXXX.md
+[mux]: https://github.com/pqc-workgroup/CHECKSIGMUX
+[reference]: https://github.com/bitcoin/bips/blob/7bfbd44/bip-XXXX/impl/shrincs.py
+[state]: https://github.com/bitcoin/bips/blob/7bfbd44/bip-XXXX/docs/state.md
+[limit]: https://bips.dev/342/
