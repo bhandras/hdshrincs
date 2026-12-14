@@ -224,7 +224,7 @@ Considered and not done:
 
 ## 2026-12-13: P2MR encoding
 
-`hdshrincs/p2mr.py` expresses an address as a BIP 360 script tree: `K` option leaves (50 bytes, `OP_CHECKSHRINCS`, hypothetical) and one fallback leaf (34 bytes, `OP_CHECKHDPROOF`, hypothetical). Tests: `tests/test_p2mr.py`. Example: `examples/05_p2mr.py`. Details: `docs/SPEC.md`, section "P2MR encoding (lab-v1)".
+`hdshrincs/p2mr.py` expresses an address as a BIP 360 script tree: `K` option leaves (50 bytes, `OP_CHECKSHRINCS`, hypothetical) and one fallback leaf (34 bytes, `OP_CHECKHDPROOF`, hypothetical). Tests: `tests/test_p2mr.py`. Example: `examples/05_p2mr.py`. Details: `docs/LAB.md`, section "P2MR encoding (lab-v1)".
 
 | Witness | Native | P2MR |
 |---|---:|---:|
@@ -302,7 +302,7 @@ view key doubles. Not built, not analysed.
 in order), 16 chains of 255 steps, target sum 2040, signature kind byte `0x02`. Default is still
 `W16`. Hash labels get the suffix `256`. The account derivation appends the kind byte, so the same
 seed gives different anchors. The verifier reads the set from the first signature byte and rejects
-unknown kinds. Layout: `docs/SPEC.md`, "Anchor parameter sets". Not in the SHRINCS draft. An opcode
+unknown kinds. Layout: `docs/LAB.md`, "Anchor parameter sets". Not in the SHRINCS draft. An opcode
 would have to accept this parameter set.
 
 Measured (tests or a measurement run):
@@ -359,7 +359,7 @@ About 16 times more per signature byte.
 ## 2026-12-13: hash-only fallback, built
 
 `hdshrincs/hashonly.py` and `hdshrincs/stateless.py`. Tests: `tests/test_hashonly.py`. Example:
-`examples/06_hash_only.py`. Layout: `docs/SPEC.md`, "Hash-only mode on P2MR".
+`examples/06_hash_only.py`. Layout: `docs/LAB.md`, "Hash-only mode on P2MR".
 
 **Design.** The same P2MR addresses. The fallback leaf is a SHRINCS key instead of a proof leaf. The
 only consensus pieces are P2MR and one SHRINCS signature opcode (`OP_CHECKSHRINCS`, hypothetical). No

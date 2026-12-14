@@ -97,7 +97,7 @@ The first fee bump adds 16 bytes (16 WU).
 instead of 32 chains of up to 15. The default stays `W16`, the SHRINCS draft set. The native
 verifier reads the set from the first byte of the signature: `0x02` for W256, a leaf height of at
 least 3 for W16 (anchors stop at depth 252). On P2MR the option leaves carry a second placeholder
-CHECKSIGMUX flag (0xFE), and the verifier reads the set from that flag. Byte layout: `SPEC.md`,
+CHECKSIGMUX flag (0xFE), and the verifier reads the set from that flag. Byte layout: `LAB.md`,
 "Anchor parameter sets".
 
 **Not valid under the SHRINCS draft.** W256 is a second signature scheme, not a SHRINCS setting.

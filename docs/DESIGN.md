@@ -1,7 +1,7 @@
 # Address derivation and spending
 
 The [README](../README.md) uses hash-only P2MR. The [paper](../paper/hdshrincs.pdf)
-develops the native proof construction first. These are three different address formats.
+also analyzes an experimental native format. The table compares three address formats.
 Changing the fallback changes the commitment and therefore the address.
 
 | Format | View key in bytes | First fast witness | Fallback witness | Fallback mechanism |
@@ -68,7 +68,7 @@ an option leaf:
   disabling only the stateful part (`sf_root = zeros(16)`). Its verifier accepts a zero stateless
   root, but its text does not cover one, and it requires signing keys to be `shrincs_keygen` output,
   which always has both roots. Here each component has its own key generation. Safety rests on the
-  paper's "Disabled slots" assumption, not on the draft.
+  paper's "Disabled slots" assumption. Whether the draft will support these keys remains open.
 - The wallet has `M` stateless keys. Address `i` uses key `m = uint64be(PRF(C, "slpick", i)[:8]) mod M`.
   `pk_seed_m = PRF(C, "slseed", m)[:16]`, `blind_i = PRF(C, "slblind", i)[:16]`.
 - View key: `K (1) || C (32) || N (2) || M (2) || N anchor roots || M stateless roots`, which is
@@ -113,7 +113,7 @@ that fallback. See [proof coverage](PROOFS.md) for what changes with P2MR.
 
 The following steps use the native byte counts before Bitcoin framing. The P2MR proof
 variant instead commits to a proof script and signs a leaf-specific digest.
-[The specification](SPEC.md) gives both encodings.
+[The lab reference](LAB.md) gives both encodings.
 
 Parameters: pool size `N`, choices per address `K` (power of two), anchor depth `d`.
 
@@ -149,7 +149,7 @@ flowchart TD
     FB[fallback leaf: s_i, y_i] --> D
 ```
 
-No signer is needed. Byte-level steps are in `SPEC.md`.
+No signer is needed. Byte-level steps are in `LAB.md`.
 
 ### 3. Fast spend (679 bytes at K = 8)
 
