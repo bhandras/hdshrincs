@@ -8,7 +8,7 @@ lacks the elliptic-curve operations that make this possible.
 
 HD-SHRINCS separates **address derivation** from **signing capacity**. A view key lets
 a watch-only wallet derive up to 2³² addresses per account. The signer assigns a key
-only when it spends, so deriving addresses consumes none of the signing capacity.
+on the first fast spend from an address. Issuing more addresses consumes no one-time keys.
 
 The first fast spend adds **146 witness bytes** over a single SHRINCS key in the same
 output format. A larger stateless signature lets the wallet spend after it exhausts
@@ -179,14 +179,15 @@ anyone-can-spend.
 
 ### Does HD-SHRINCS need its own soft fork?
 
-No extra fork is needed for hash-only derivation once Bitcoin supports SHRINCS
-spends on P2MR. The wallet chooses the candidate keys and nodes verify a script path.
-The option leaves hold SHRINCS keys with a zero stateless root, which the draft's verifier
-accepts but its text does not describe ([details](docs/DESIGN.md#the-leaf)).
+No extra consensus rule is needed if P2MR and SHRINCS are active and the
+scheme accepts a key with a zero stateless root. The wallet handles derivation
+and allocation. Nodes verify one script path. The pinned verifier accepts it,
+but the draft does not specify it. [Issue #17](https://github.com/bhandras/hdshrincs/issues/17)
+tracks that question and the separate rules for generating signing keys.
 
 ### Why does the paper say 679 bytes?
 
-The paper starts with a native research format. Its first fast witness is 679 bytes
+The native research format in the paper has a 679-byte first fast witness
 before Bitcoin framing. This guide uses a P2MR script tree, which takes 753 bytes
 including framing. The [design guide](docs/DESIGN.md) compares the formats.
 

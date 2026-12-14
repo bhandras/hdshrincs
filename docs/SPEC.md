@@ -1,7 +1,7 @@
 # HD-SHRINCS wallet specification
 
 A watch-only wallet derives receiving addresses while the signer is offline.
-The signer chooses a stateful key when an address first spends. Deriving an
+The signer assigns a stateful key on the first fast spend from an address. Deriving an
 address, monitoring it and receiving funds consume no one-time keys.
 
 This document specifies the [hash-only wallet](../hdshrincs/hashonly.py)
@@ -33,6 +33,12 @@ The view key takes fewer bytes starting at 36 roots. That comparison covers
 initial transfer only. A plain SHRINCS first spend is an estimated 607 witness
 bytes. HD-SHRINCS uses 753 bytes on the first fast spend and 5,886 on fallback.
 Both designs put a 32-byte root in the output.
+
+A list in batches of 64 needs 15 more signer contacts to issue 1,000 addresses
+after the first batch. With no further contact, issuance stops at 64.
+The view key needs no refill for issuance. To rescan, keep track of the indices
+issued, including gaps. With a list, retain the corresponding roots or regenerate
+them with the signer. With a view key, derive them again locally.
 
 If only 20 of 1,000 issued addresses ever spend, the signer needs at most
 20 anchor assignments. If all 1,000 spend, at least 936 distinct addresses
@@ -170,6 +176,11 @@ uses a placeholder flag (`0x01`), signature cost and empty context. The
 [SHRINCS draft](https://github.com/bitcoin/bips/pull/2407) verifier accepts
 the candidate key layout, but the draft does not specify disabling the
 stateless slot this way. The paper states the extra assumption explicitly.
+
+[Issue #17](https://github.com/bhandras/hdshrincs/issues/17) tracks support for
+these keys. The pinned verifier accepts both forms. The draft's key generator
+produces both roots together. This wallet derives the components separately,
+so a library that enforces the draft's key import rules may refuse them.
 
 The [lab reference](LAB.md) covers the exact signature layouts, test vectors,
 state file and other research formats.
