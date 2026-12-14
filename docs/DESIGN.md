@@ -113,7 +113,7 @@ that fallback. See [proof coverage](PROOFS.md) for what changes with P2MR.
 
 The following steps use the native byte counts before Bitcoin framing. The P2MR proof
 variant instead commits to a proof script and signs a leaf-specific digest.
-[The specification](SPEC.md) gives both encodings.
+[The lab reference](LAB.md) gives both encodings.
 
 Parameters: pool size `N`, choices per address `K` (power of two), anchor depth `d`.
 
@@ -149,7 +149,7 @@ flowchart TD
     FB[fallback leaf: s_i, y_i] --> D
 ```
 
-No signer is needed. Byte-level steps are in `SPEC.md`.
+No signer is needed. Byte-level steps are in `LAB.md`.
 
 ### 3. Fast spend (679 bytes at K = 8)
 

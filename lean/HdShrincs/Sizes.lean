@@ -1,5 +1,5 @@
 /-
-Byte accounting, checked by evaluation. Layouts are in docs/SPEC.md.
+Byte accounting, checked by evaluation. Layouts are in docs/LAB.md.
 -/
 namespace HdShrincs
 
@@ -7,7 +7,7 @@ namespace HdShrincs
 32 chain values, and `q + 1` authentication nodes for the `q`-th signature.
 Holds for `q` below the anchor depth and `q + 1 <= 8`, where the leaf index
 is one byte. In general the index is `ceil(min(t, 64) / 8)` bytes at leaf
-depth `t` (docs/SPEC.md, section 4). Every use below has `q <= 2`. -/
+depth `t` (docs/LAB.md, section 4). Every use below has `q <= 2`. -/
 def statefulSig (q : Nat) : Nat := 1 + 16 + 1 + 2 + 32 * 16 + 16 * (q + 1)
 
 /-- The same signature with `chains` chain values. 32 for w = 16, 16 for w = 256. -/

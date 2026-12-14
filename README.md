@@ -22,13 +22,14 @@ the available keys or loses its signing state.
 
 ## How it works
 
-The hash-only variant uses a Pay to Merkle Root (P2MR) output for each address.
+Each receiving address commits to a Pay to Merkle Root (P2MR) script tree.
 
 1. **View key.** The signer creates `N` small trees of one-time signing keys, called
    *anchors*, and `M` stateless fallback keys. It exports their public roots, a chain
    code and the pool parameters.
 2. **Address derivation.** For each index, the view key determines `K` distinct candidate
-   anchors and one fallback key. The address commits to these options in a Merkle tree.
+   anchors and one fallback key. A 16-byte value derived for each leaf makes its
+   commitment specific to that address. The wallet commits to all the leaves in one output.
 3. **Fast spend.** The signer selects an unassigned candidate uniformly at random and
    reserves it for that address. The witness includes the signature, the selected key's
    script and a Merkle path to the output root.
@@ -38,6 +39,20 @@ The hash-only variant uses a Pay to Merkle Root (P2MR) output for each address.
 With `N = 64` and `K = 8`, at most 64 distinct addresses can use the fast path.
 An address may need the fallback sooner if other addresses have already claimed
 all eight of its candidates.
+
+## Why not send addresses in advance?
+
+A list works well when the signer can predict how many addresses the wallet needs
+or can send another batch easily. Independent SHRINCS keys also cost less to spend.
+
+HD-SHRINCS is useful when the signer stays offline and the wallet issues many more
+addresses than it spends from. For example, sending 1,000 P2MR output roots takes
+32,000 bytes. A 1,125-byte view key lets the wallet derive all 1,000 addresses.
+If only 20 ever spend, the signer needs at most 20 of its 64 anchors. If all 1,000
+spend, at least 936 addresses need the expensive fallback.
+
+The [wallet specification](docs/SPEC.md) shows how two addresses can share
+candidates and still spend with different keys.
 
 ## Example usage
 
@@ -111,7 +126,7 @@ the fast witness size unchanged.
 
 The extra **146 bytes** over plain SHRINCS pay for four 32-byte hashes and 18 bytes
 of script that hide the key behind a per-address random value.
-[Measurements](docs/COSTS.md) cover whole transactions, fee bumps and other variants.
+[Measurements](docs/COSTS.md) cover whole transactions, fee bumps and fallback rates.
 
 ## FAQ
 
@@ -168,15 +183,12 @@ No extra fork is needed for hash-only derivation once Bitcoin supports SHRINCS
 spends on P2MR. The wallet chooses the candidate keys and nodes verify a script path.
 The option leaves hold SHRINCS keys with a zero stateless root, which the draft's verifier
 accepts but its text does not describe ([details](docs/DESIGN.md#the-leaf)).
-The optional zero-knowledge fallback would need an extra opcode to check the proof. The optional
-w = 256 anchors would need rules of their own too: they are a different signature scheme, not a
-SHRINCS parameter set ([costs](docs/COSTS.md#smaller-signatures-w--256-anchors)).
 
 ### Why does the paper say 679 bytes?
 
 The paper starts with a native research format. Its first fast witness is 679 bytes
 before Bitcoin framing. This guide uses a P2MR script tree, which takes 753 bytes
-including framing. The [design guide](docs/DESIGN.md) compares all three variants.
+including framing. The [design guide](docs/DESIGN.md) compares the formats.
 
 ## Security and formal verification
 
@@ -192,17 +204,17 @@ questions for each variant.
 
 ## Further reading
 
-- [Design](docs/DESIGN.md) explains how the wallet selects anchors and how the optional
-  zero-knowledge proof changes recovery privacy.
-- [Run the experiments](docs/RUN.md) lists all seven examples, the tests and the optional proof build.
-- [Specification](docs/SPEC.md) gives the byte layouts. [Research notes](docs/research/NOTES.md)
-  record earlier designs and review history.
+- [Wallet specification](docs/SPEC.md) covers address derivation, signing and verification.
+- [Recovery](docs/RECOVERY.md) explains which state the seed can recover.
+- [Run the examples](docs/RUN.md) gives the commands for the Python prototype.
+- [Lab reference](docs/LAB.md) covers byte layouts and experimental formats.
+  [Research notes](docs/research/NOTES.md) record earlier designs and review history.
 - The [SHRINCS draft BIP](https://github.com/bitcoin/bips/pull/2407), as submitted to bitcoin/bips,
   at head `7bfbd44`: specification `bip-XXXX.md`, reference code `bip-XXXX/impl/shrincs.py`, state
   guide `bip-XXXX/docs/state.md`. The text was staged at [SHRINCS/shrincs-bip](https://github.com/SHRINCS/shrincs-bip).
 
 ## License
 
-No license has been chosen. The optional proof build fetches libtalos_voleith (AGPL-3.0-only).
+No license has been chosen. The optional [lab build](docs/RUN.md#optional-proof-engine) fetches libtalos_voleith (AGPL-3.0-only).
 `hdshrincs/vendor/shrincs.py` is the SHRINCS reference code from bitcoin/bips#2407 at `7bfbd44`,
 unmodified, under CC0-1.0 OR MIT.

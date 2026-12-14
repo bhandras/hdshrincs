@@ -14,7 +14,7 @@ words  --BIP39: PBKDF2-HMAC-SHA512, 2048 rounds-->         64-byte BIP39 seed
        --HMAC-SHA512 with key "HD-SHRINCS seed", 32 bytes-->  wallet seed
 ```
 
-BIP32 uses a different HMAC label at the second step. See [the seed specification](SPEC.md#seed-from-bip39-words).
+BIP32 uses a different HMAC label at the second step. See [the seed specification](LAB.md#seed-from-bip39-words).
 
 ## Backup checklist
 
