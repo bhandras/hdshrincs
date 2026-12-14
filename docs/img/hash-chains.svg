@@ -1,125 +1,54 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 500" role="img">
-<title>A one-time signature from hash chains, and what breaks when a key signs twice</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 336" role="img">
+<title>Two signatures reveal different positions on one of the 32 chains</title>
 <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6b80"/></marker></defs>
-<rect width="840" height="500" fill="white"/>
+<rect width="600" height="336" fill="white"/>
 <g font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
-<text x="24" y="30" font-size="16" fill="#24354c" font-weight="bold">A one-time signature: reveal one value on each of 32 hash chains</text>
-<text x="172" y="62" font-size="12" fill="#5b6b80" text-anchor="middle">secret</text>
-<text x="667" y="62" font-size="12" fill="#5b6b80" text-anchor="middle">public end</text>
-<path d="M219 58L604 58" stroke="#5b6b80" stroke-width="1.2" fill="none" marker-end="url(#arr)"/>
-<text x="419.5" y="50" font-size="12" fill="#5b6b80" text-anchor="middle">hash, hash, hash … 15 steps</text>
-<text x="172" y="82" font-size="11" fill="#5b6b80" text-anchor="middle">0</text>
-<text x="337" y="82" font-size="11" fill="#5b6b80" text-anchor="middle">5</text>
-<text x="502" y="82" font-size="11" fill="#5b6b80" text-anchor="middle">10</text>
-<text x="667" y="82" font-size="11" fill="#5b6b80" text-anchor="middle">15</text>
-<text x="24" y="111" font-size="14" fill="#24354c">chain 1</text>
-<path d="M172 106L667 106" stroke="#dbe2ea" stroke-width="2" fill="none"/>
-<circle cx="172" cy="106" r="8" fill="#24354c"/>
-<circle cx="205" cy="106" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="238" cy="106" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="271" cy="106" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="304" cy="106" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="337" cy="106" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="370" cy="106" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="403" cy="106" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="436" cy="106" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="469" cy="106" r="11" fill="#00967a" stroke="white" stroke-width="2"/>
-<circle cx="502" cy="106" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="535" cy="106" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="568" cy="106" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="601" cy="106" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="634" cy="106" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="667" cy="106" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<text x="697" y="111" font-size="14" fill="#24354c">message digit 9</text>
-<text x="24" y="151" font-size="14" fill="#24354c">chain 2</text>
-<path d="M172 146L667 146" stroke="#dbe2ea" stroke-width="2" fill="none"/>
-<circle cx="172" cy="146" r="8" fill="#24354c"/>
-<circle cx="205" cy="146" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="238" cy="146" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="271" cy="146" r="11" fill="#00967a" stroke="white" stroke-width="2"/>
-<circle cx="304" cy="146" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="337" cy="146" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="370" cy="146" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="403" cy="146" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="436" cy="146" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="469" cy="146" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="502" cy="146" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="535" cy="146" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="568" cy="146" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="601" cy="146" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="634" cy="146" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="667" cy="146" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<text x="697" y="151" font-size="14" fill="#24354c">message digit 3</text>
-<text x="24" y="191" font-size="14" fill="#24354c">chain 3</text>
-<path d="M172 186L667 186" stroke="#dbe2ea" stroke-width="2" fill="none"/>
-<circle cx="172" cy="186" r="8" fill="#24354c"/>
-<circle cx="205" cy="186" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="238" cy="186" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="271" cy="186" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="304" cy="186" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="337" cy="186" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="370" cy="186" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="403" cy="186" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="436" cy="186" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="469" cy="186" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="502" cy="186" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="535" cy="186" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="568" cy="186" r="11" fill="#00967a" stroke="white" stroke-width="2"/>
-<circle cx="601" cy="186" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="634" cy="186" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="667" cy="186" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<text x="697" y="191" font-size="14" fill="#24354c">message digit 12</text>
-<text x="24" y="231" font-size="14" fill="#24354c">chain 4</text>
-<path d="M172 226L667 226" stroke="#dbe2ea" stroke-width="2" fill="none"/>
-<circle cx="172" cy="226" r="8" fill="#24354c"/>
-<circle cx="205" cy="226" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="238" cy="226" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="271" cy="226" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="304" cy="226" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="337" cy="226" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="370" cy="226" r="11" fill="#00967a" stroke="white" stroke-width="2"/>
-<circle cx="403" cy="226" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="436" cy="226" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="469" cy="226" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="502" cy="226" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="535" cy="226" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="568" cy="226" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="601" cy="226" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="634" cy="226" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<circle cx="667" cy="226" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<text x="697" y="231" font-size="14" fill="#24354c">message digit 6</text>
-<text x="419.5" y="270" font-size="13" fill="#5b6b80" text-anchor="middle">… 28 more chains, one per hex digit of the message hash</text>
-<circle cx="32" cy="296" r="7" fill="#24354c"/>
-<text x="46" y="300" font-size="13" fill="#5b6b80">secret start</text>
-<circle cx="158" cy="296" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<text x="172" y="300" font-size="13" fill="#5b6b80">only the signer can compute</text>
-<circle cx="380" cy="296" r="8" fill="#00967a" stroke="white" stroke-width="2"/>
-<text x="394" y="300" font-size="13" fill="#5b6b80">revealed in the signature</text>
-<circle cx="588" cy="296" r="7" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<text x="602" y="300" font-size="13" fill="#5b6b80">anyone can hash forward</text>
-<path d="M24 330L816 330" stroke="#dbe2ea" stroke-width="1" fill="none"/>
-<text x="24" y="362" font-size="16" fill="#24354c" font-weight="bold">Sign two messages with one key and the chain leaks</text>
-<text x="24" y="425" font-size="14" fill="#24354c">chain 1</text>
-<path d="M172 420L667 420" stroke="#dbe2ea" stroke-width="2" fill="none"/>
-<circle cx="172" cy="420" r="8" fill="#24354c"/>
-<circle cx="205" cy="420" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="238" cy="420" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="271" cy="420" r="7" fill="white" stroke="#9aa8ba" stroke-width="1.5" stroke-dasharray="3 2"/>
-<circle cx="304" cy="420" r="11" fill="#dc3c3d" stroke="white" stroke-width="2"/>
-<circle cx="337" cy="420" r="7" fill="#fbe3e3" stroke="#dc3c3d" stroke-width="1.5"/>
-<circle cx="370" cy="420" r="7" fill="#fbe3e3" stroke="#dc3c3d" stroke-width="1.5"/>
-<circle cx="403" cy="420" r="7" fill="#fbe3e3" stroke="#dc3c3d" stroke-width="1.5"/>
-<circle cx="436" cy="420" r="7" fill="#fbe3e3" stroke="#dc3c3d" stroke-width="1.5"/>
-<circle cx="469" cy="420" r="11" fill="#00967a" stroke="white" stroke-width="2"/>
-<circle cx="502" cy="420" r="7" fill="#fbe3e3" stroke="#dc3c3d" stroke-width="1.5"/>
-<circle cx="535" cy="420" r="7" fill="#fbe3e3" stroke="#dc3c3d" stroke-width="1.5"/>
-<circle cx="568" cy="420" r="7" fill="#fbe3e3" stroke="#dc3c3d" stroke-width="1.5"/>
-<circle cx="601" cy="420" r="7" fill="#fbe3e3" stroke="#dc3c3d" stroke-width="1.5"/>
-<circle cx="634" cy="420" r="7" fill="#fbe3e3" stroke="#dc3c3d" stroke-width="1.5"/>
-<circle cx="667" cy="420" r="7" fill="#fbe3e3" stroke="#dc3c3d" stroke-width="1.5"/>
-<text x="469" y="400" font-size="12" fill="#5b6b80" text-anchor="middle">first signature: 9</text>
-<text x="304" y="400" font-size="12" fill="#24354c" text-anchor="middle">second signature: 4</text>
-<path d="M304 442v8H667v-8" stroke="#dc3c3d" stroke-width="1.5" fill="none"/>
-<text x="485.5" y="470" font-size="13" fill="#24354c" text-anchor="middle">a forger can now produce every position from 4 up</text>
+<text x="24" y="45" font-size="25" fill="#24354c" font-weight="bold">First signature reveals position 9</text>
+<path d="M38 114L563 114" stroke="#dbe2ea" stroke-width="4" fill="none"/>
+<path d="M353 114L563 114" stroke="#00745f" stroke-width="4" fill="none"/>
+<circle cx="38" cy="114" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<text x="38" y="88" font-size="20" fill="#24354c" text-anchor="middle" font-weight="bold">0</text>
+<circle cx="73" cy="114" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="108" cy="114" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="143" cy="114" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="178" cy="114" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<text x="178" y="88" font-size="20" fill="#24354c" text-anchor="middle" font-weight="bold">4</text>
+<circle cx="213" cy="114" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="248" cy="114" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="283" cy="114" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="318" cy="114" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="353" cy="114" r="14" fill="#00745f" stroke="#00745f" stroke-width="2"/>
+<text x="353" y="88" font-size="20" fill="#24354c" text-anchor="middle" font-weight="bold">9</text>
+<circle cx="388" cy="114" r="9" fill="white" stroke="#00745f" stroke-width="2"/>
+<circle cx="423" cy="114" r="9" fill="white" stroke="#00745f" stroke-width="2"/>
+<circle cx="458" cy="114" r="9" fill="white" stroke="#00745f" stroke-width="2"/>
+<circle cx="493" cy="114" r="9" fill="white" stroke="#00745f" stroke-width="2"/>
+<circle cx="528" cy="114" r="9" fill="white" stroke="#00745f" stroke-width="2"/>
+<circle cx="563" cy="114" r="9" fill="white" stroke="#00745f" stroke-width="2"/>
+<text x="563" y="88" font-size="20" fill="#24354c" text-anchor="middle" font-weight="bold">15</text>
+<text x="24" y="179" font-size="25" fill="#24354c" font-weight="bold">A second signature reveals position 4</text>
+<path d="M38 248L563 248" stroke="#dbe2ea" stroke-width="4" fill="none"/>
+<path d="M178 248L563 248" stroke="#dc3c3d" stroke-width="4" fill="none"/>
+<circle cx="38" cy="248" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<text x="38" y="222" font-size="20" fill="#24354c" text-anchor="middle" font-weight="bold">0</text>
+<circle cx="73" cy="248" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="108" cy="248" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="143" cy="248" r="9" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="178" cy="248" r="14" fill="#dc3c3d" stroke="#dc3c3d" stroke-width="2"/>
+<text x="178" y="222" font-size="20" fill="#24354c" text-anchor="middle" font-weight="bold">4</text>
+<circle cx="213" cy="248" r="9" fill="white" stroke="#dc3c3d" stroke-width="2"/>
+<circle cx="248" cy="248" r="9" fill="white" stroke="#dc3c3d" stroke-width="2"/>
+<circle cx="283" cy="248" r="9" fill="white" stroke="#dc3c3d" stroke-width="2"/>
+<circle cx="318" cy="248" r="9" fill="white" stroke="#dc3c3d" stroke-width="2"/>
+<circle cx="353" cy="248" r="14" fill="#00745f" stroke="#00745f" stroke-width="2"/>
+<text x="353" y="222" font-size="20" fill="#24354c" text-anchor="middle" font-weight="bold">9</text>
+<circle cx="388" cy="248" r="9" fill="white" stroke="#dc3c3d" stroke-width="2"/>
+<circle cx="423" cy="248" r="9" fill="white" stroke="#dc3c3d" stroke-width="2"/>
+<circle cx="458" cy="248" r="9" fill="white" stroke="#dc3c3d" stroke-width="2"/>
+<circle cx="493" cy="248" r="9" fill="white" stroke="#dc3c3d" stroke-width="2"/>
+<circle cx="528" cy="248" r="9" fill="white" stroke="#dc3c3d" stroke-width="2"/>
+<circle cx="563" cy="248" r="9" fill="white" stroke="#dc3c3d" stroke-width="2"/>
+<text x="563" y="222" font-size="20" fill="#24354c" text-anchor="middle" font-weight="bold">15</text>
+<text x="300" y="309" font-size="22" fill="#24354c" text-anchor="middle">Anyone can hash forward from 4 to 15.</text>
 </g>
 </svg>

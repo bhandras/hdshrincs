@@ -1,35 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 350" role="img">
-<title>A SHRINCS public key has a stateful root and a stateless root</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300" role="img">
+<title>The 48-byte public key and its two signing paths</title>
 <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6b80"/></marker></defs>
-<rect width="840" height="350" fill="white"/>
+<rect width="600" height="300" fill="white"/>
 <g font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
-<text x="24" y="30" font-size="16" fill="#24354c" font-weight="bold">A SHRINCS public key: 48 bytes, two ways to sign</text>
-<rect x="180" y="66" width="160" height="46" rx="0" fill="#f4f6f9" stroke="#9aa8ba" stroke-width="1.5"/>
-<text x="260.0" y="94" font-size="14" fill="#24354c" text-anchor="middle" font-weight="bold">public seed</text>
-<text x="260.0" y="58" font-size="12" fill="#5b6b80" text-anchor="middle">16 bytes</text>
-<rect x="340" y="66" width="160" height="46" rx="0" fill="#f6e6dc" stroke="#994414" stroke-width="1.5"/>
-<text x="420.0" y="94" font-size="14" fill="#24354c" text-anchor="middle" font-weight="bold">stateless root</text>
-<text x="420.0" y="58" font-size="12" fill="#5b6b80" text-anchor="middle">16 bytes</text>
-<rect x="500" y="66" width="160" height="46" rx="0" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<text x="580.0" y="94" font-size="14" fill="#24354c" text-anchor="middle" font-weight="bold">stateful root</text>
-<text x="580.0" y="58" font-size="12" fill="#5b6b80" text-anchor="middle">16 bytes</text>
-<rect x="24" y="176" width="372" height="150" rx="8" fill="white" stroke="#994414" stroke-width="1.5"/>
-<rect x="24" y="176" width="372" height="34" rx="8" fill="#f6e6dc" stroke="#994414" stroke-width="1.5"/>
-<text x="40" y="199" font-size="14" fill="#24354c" font-weight="bold">Stateless path: the backup</text>
-<text x="40" y="234" font-size="13" fill="#24354c">Huge tree, leaf picked at random</text>
-<text x="40" y="256" font-size="13" fill="#24354c">No counter to keep</text>
-<text x="40" y="278" font-size="13" fill="#24354c">Works after a restore from seed</text>
-<text x="380" y="308" font-size="22" fill="#24354c" text-anchor="end" font-weight="bold">5,777 B</text>
-<text x="380" y="284" font-size="12" fill="#5b6b80" text-anchor="end">signature</text>
-<rect x="444" y="176" width="372" height="150" rx="8" fill="white" stroke="#00967a" stroke-width="1.5"/>
-<rect x="444" y="176" width="372" height="34" rx="8" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<text x="460" y="199" font-size="14" fill="#24354c" font-weight="bold">Stateful path: everyday spends</text>
-<text x="460" y="234" font-size="13" fill="#24354c">Small tree of one-time keys</text>
-<text x="460" y="256" font-size="13" fill="#24354c">Signer must store a counter</text>
-<text x="460" y="278" font-size="13" fill="#24354c">Never reuse a one-time key</text>
-<text x="800" y="308" font-size="22" fill="#24354c" text-anchor="end" font-weight="bold">548 B</text>
-<text x="800" y="284" font-size="12" fill="#5b6b80" text-anchor="end">signature</text>
-<path d="M420.0 112V144H210V172" stroke="#994414" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
-<path d="M580.0 112V144H630V172" stroke="#00967a" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+<text x="24" y="38" font-size="25" fill="#24354c" font-weight="bold">One public key, three 16-byte fields</text>
+<rect x="24" y="65" width="184" height="60" rx="0" fill="#f4f6f9" stroke="#9aa8ba" stroke-width="1.5"/>
+<text x="116" y="102" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">Public seed</text>
+<rect x="208" y="65" width="184" height="60" rx="0" fill="#f6e6dc" stroke="#994414" stroke-width="1.5"/>
+<text x="300" y="102" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">Stateless root</text>
+<rect x="392" y="65" width="184" height="60" rx="0" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="484" y="102" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">Stateful root</text>
+<path d="M300 125V149H154V180" stroke="#994414" stroke-width="2" fill="none" marker-end="url(#arr)"/>
+<text x="154" y="215" font-size="21" fill="#24354c" text-anchor="middle">Stateless signature</text>
+<text x="154" y="265" font-size="36" fill="#994414" text-anchor="middle" font-weight="bold">5,777 B</text>
+<path d="M484 125V149H446V180" stroke="#00745f" stroke-width="2" fill="none" marker-end="url(#arr)"/>
+<text x="446" y="215" font-size="21" fill="#24354c" text-anchor="middle">First stateful signature</text>
+<text x="446" y="265" font-size="36" fill="#00745f" text-anchor="middle" font-weight="bold">548 B</text>
 </g>
 </svg>

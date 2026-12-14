@@ -1,109 +1,76 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 590" role="img">
-<title>An HD-SHRINCS address is a P2MR script tree with eight candidate leaves and one fallback leaf</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 451" role="img">
+<title>Spending from address 7 with anchor 12 needs four sibling hashes</title>
 <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6b80"/></marker></defs>
-<rect width="840" height="590" fill="white"/>
+<rect width="600" height="451" fill="white"/>
 <g font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
-<text x="24" y="30" font-size="16" fill="#24354c" font-weight="bold">Address 7: one script tree, 8 candidate keys, 1 fallback key</text>
-<path d="M73.0 316L112.0 262" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
-<path d="M151.0 316L112.0 262" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
-<path d="M229.0 316L268.0 262" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
-<path d="M307.0 316L268.0 262" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
-<path d="M385.0 316L424.0 262" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
-<path d="M463.0 316L424.0 262" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
-<path d="M541.0 316L580.0 262" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
-<path d="M619.0 316L580.0 262" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
-<path d="M112.0 262L190.0 210" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
-<path d="M268.0 262L190.0 210" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
-<path d="M424.0 262L502.0 210" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
-<path d="M580.0 262L502.0 210" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
-<path d="M190.0 210L346.0 158" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
-<path d="M502.0 210L346.0 158" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
-<path d="M346.0 158L520 104" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
-<path d="M520 104L744 316" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
-<circle cx="112.0" cy="262" r="6" fill="white" stroke="#5b6b80" stroke-width="1.5"/>
-<circle cx="268.0" cy="262" r="6" fill="white" stroke="#5b6b80" stroke-width="1.5"/>
-<circle cx="424.0" cy="262" r="6" fill="white" stroke="#5b6b80" stroke-width="1.5"/>
-<circle cx="580.0" cy="262" r="6" fill="white" stroke="#5b6b80" stroke-width="1.5"/>
-<circle cx="190.0" cy="210" r="6" fill="white" stroke="#5b6b80" stroke-width="1.5"/>
-<circle cx="502.0" cy="210" r="6" fill="white" stroke="#5b6b80" stroke-width="1.5"/>
-<circle cx="346.0" cy="158" r="6" fill="white" stroke="#5b6b80" stroke-width="1.5"/>
-<text x="332.0" y="150" font-size="12" fill="#5b6b80" text-anchor="end">hash of the 8 candidate leaves</text>
-<rect x="370" y="54" width="300" height="28" rx="6" fill="#f4f6f9" stroke="#9aa8ba" stroke-width="1.5"/>
-<text x="520" y="73" font-size="13" fill="#24354c" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">P2MR output:  OP_2 &lt;32-byte root&gt;</text>
-<path d="M520 82L520 96" stroke="#5b6b80" stroke-width="1.5" fill="none"/>
-<circle cx="520" cy="104" r="8" fill="#24354c"/>
-<text x="536" y="109" font-size="13" fill="#24354c" font-weight="bold">root</text>
-<rect x="40" y="316" width="66" height="64" rx="6" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<path d="M40 336V322a6 6 0 0 1 6 -6H100a6 6 0 0 1 6 6V336z" fill="#dfecfb" stroke="#257de0" stroke-width="1.5"/>
-<text x="73.0" y="331" font-size="11" fill="#24354c" text-anchor="middle">blind</text>
-<text x="73.0" y="354" font-size="11" fill="#5b6b80" text-anchor="middle">anchor</text>
-<text x="73.0" y="372" font-size="15" fill="#24354c" text-anchor="middle" font-weight="bold">12</text>
-<rect x="118" y="316" width="66" height="64" rx="6" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<path d="M118 336V322a6 6 0 0 1 6 -6H178a6 6 0 0 1 6 6V336z" fill="#dfecfb" stroke="#257de0" stroke-width="1.5"/>
-<text x="151.0" y="331" font-size="11" fill="#24354c" text-anchor="middle">blind</text>
-<text x="151.0" y="354" font-size="11" fill="#5b6b80" text-anchor="middle">anchor</text>
-<text x="151.0" y="372" font-size="15" fill="#24354c" text-anchor="middle" font-weight="bold">48</text>
-<rect x="196" y="316" width="66" height="64" rx="6" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<path d="M196 336V322a6 6 0 0 1 6 -6H256a6 6 0 0 1 6 6V336z" fill="#dfecfb" stroke="#257de0" stroke-width="1.5"/>
-<text x="229.0" y="331" font-size="11" fill="#24354c" text-anchor="middle">blind</text>
-<text x="229.0" y="354" font-size="11" fill="#5b6b80" text-anchor="middle">anchor</text>
-<text x="229.0" y="372" font-size="15" fill="#24354c" text-anchor="middle" font-weight="bold">32</text>
-<rect x="274" y="316" width="66" height="64" rx="6" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<path d="M274 336V322a6 6 0 0 1 6 -6H334a6 6 0 0 1 6 6V336z" fill="#dfecfb" stroke="#257de0" stroke-width="1.5"/>
-<text x="307.0" y="331" font-size="11" fill="#24354c" text-anchor="middle">blind</text>
-<text x="307.0" y="354" font-size="11" fill="#5b6b80" text-anchor="middle">anchor</text>
-<text x="307.0" y="372" font-size="15" fill="#24354c" text-anchor="middle" font-weight="bold">37</text>
-<rect x="352" y="316" width="66" height="64" rx="6" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<path d="M352 336V322a6 6 0 0 1 6 -6H412a6 6 0 0 1 6 6V336z" fill="#dfecfb" stroke="#257de0" stroke-width="1.5"/>
-<text x="385.0" y="331" font-size="11" fill="#24354c" text-anchor="middle">blind</text>
-<text x="385.0" y="354" font-size="11" fill="#5b6b80" text-anchor="middle">anchor</text>
-<text x="385.0" y="372" font-size="15" fill="#24354c" text-anchor="middle" font-weight="bold">51</text>
-<rect x="430" y="316" width="66" height="64" rx="6" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<path d="M430 336V322a6 6 0 0 1 6 -6H490a6 6 0 0 1 6 6V336z" fill="#dfecfb" stroke="#257de0" stroke-width="1.5"/>
-<text x="463.0" y="331" font-size="11" fill="#24354c" text-anchor="middle">blind</text>
-<text x="463.0" y="354" font-size="11" fill="#5b6b80" text-anchor="middle">anchor</text>
-<text x="463.0" y="372" font-size="15" fill="#24354c" text-anchor="middle" font-weight="bold">43</text>
-<rect x="508" y="316" width="66" height="64" rx="6" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<path d="M508 336V322a6 6 0 0 1 6 -6H568a6 6 0 0 1 6 6V336z" fill="#dfecfb" stroke="#257de0" stroke-width="1.5"/>
-<text x="541.0" y="331" font-size="11" fill="#24354c" text-anchor="middle">blind</text>
-<text x="541.0" y="354" font-size="11" fill="#5b6b80" text-anchor="middle">anchor</text>
-<text x="541.0" y="372" font-size="15" fill="#24354c" text-anchor="middle" font-weight="bold">28</text>
-<rect x="586" y="316" width="66" height="64" rx="6" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<path d="M586 336V322a6 6 0 0 1 6 -6H646a6 6 0 0 1 6 6V336z" fill="#dfecfb" stroke="#257de0" stroke-width="1.5"/>
-<text x="619.0" y="331" font-size="11" fill="#24354c" text-anchor="middle">blind</text>
-<text x="619.0" y="354" font-size="11" fill="#5b6b80" text-anchor="middle">anchor</text>
-<text x="619.0" y="372" font-size="15" fill="#24354c" text-anchor="middle" font-weight="bold">18</text>
-<rect x="694" y="316" width="100" height="64" rx="6" fill="#f6e6dc" stroke="#994414" stroke-width="1.5"/>
-<path d="M694 336V322a6 6 0 0 1 6 -6H788a6 6 0 0 1 6 6V336z" fill="#dfecfb" stroke="#257de0" stroke-width="1.5"/>
-<text x="744" y="331" font-size="11" fill="#24354c" text-anchor="middle">blind</text>
-<text x="744" y="354" font-size="11" fill="#5b6b80" text-anchor="middle">stateless key</text>
-<text x="744" y="372" font-size="15" fill="#24354c" text-anchor="middle" font-weight="bold">2</text>
-<path d="M40 388v8H652v-8" stroke="#5b6b80" stroke-width="1.2" fill="none"/>
-<text x="346.0" y="416" font-size="13" fill="#24354c" text-anchor="middle">8 candidate leaves: the 8 anchors the chain code picks for index 7, out of 64</text>
-<path d="M694 388v8H794v-8" stroke="#5b6b80" stroke-width="1.2" fill="none"/>
-<text x="744" y="416" font-size="13" fill="#24354c" text-anchor="middle">fallback leaf</text>
-<path d="M24 440L816 440" stroke="#dbe2ea" stroke-width="1" fill="none"/>
-<text x="24" y="468" font-size="14" fill="#24354c" font-weight="bold">Inside one candidate leaf: a 69-byte script</text>
-<rect x="24" y="486" width="118" height="34" rx="5" fill="#dfecfb" stroke="#257de0" stroke-width="1.5"/>
-<text x="83.0" y="508" font-size="13" fill="#24354c" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">&lt;blind&gt;</text>
-<text x="83.0" y="538" font-size="11" fill="#5b6b80" text-anchor="middle">16 B, per address</text>
-<rect x="152" y="486" width="86" height="34" rx="5" fill="#f4f6f9" stroke="#9aa8ba" stroke-width="1.5"/>
-<text x="195.0" y="508" font-size="13" fill="#24354c" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">OP_DROP</text>
-<rect x="248" y="486" width="52" height="34" rx="5" fill="#f4f6f9" stroke="#9aa8ba" stroke-width="1.5"/>
-<text x="274.0" y="508" font-size="13" fill="#24354c" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">flag</text>
-<text x="274.0" y="538" font-size="11" fill="#5b6b80" text-anchor="middle">1 B</text>
-<rect x="300" y="486" width="110" height="34" rx="5" fill="#f4f6f9" stroke="#9aa8ba" stroke-width="1.5"/>
-<text x="355.0" y="508" font-size="13" fill="#24354c" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">public seed</text>
-<text x="355.0" y="538" font-size="11" fill="#5b6b80" text-anchor="middle">16 B</text>
-<rect x="410" y="486" width="126" height="34" rx="5" fill="#f4f6f9" stroke="#9aa8ba" stroke-width="1.5"/>
-<text x="473.0" y="508" font-size="13" fill="#24354c" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">zeros</text>
-<text x="473.0" y="538" font-size="11" fill="#5b6b80" text-anchor="middle">16 B, unused slot</text>
-<rect x="536" y="486" width="110" height="34" rx="5" fill="#dff3ee" stroke="#00967a" stroke-width="1.5"/>
-<text x="591.0" y="508" font-size="13" fill="#24354c" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">anchor root</text>
-<text x="591.0" y="538" font-size="11" fill="#5b6b80" text-anchor="middle">16 B</text>
-<rect x="656" y="486" width="122" height="34" rx="5" fill="#f4f6f9" stroke="#9aa8ba" stroke-width="1.5"/>
-<text x="717.0" y="508" font-size="13" fill="#24354c" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">OP_CHECKSIG</text>
-<path d="M248 548v8H646v-8" stroke="#5b6b80" stroke-width="1.2" fill="none"/>
-<text x="447.0" y="574" font-size="12" fill="#5b6b80" text-anchor="middle">one 49-byte push: the SHRINCS key for this leaf</text>
+<text x="24" y="40" font-size="25" fill="#24354c" font-weight="bold">Address 7</text>
+<text x="576" y="40" font-size="21" fill="#5b6b80" text-anchor="end">Output root</text>
+<path d="M45 282L74 222" stroke="#00745f" stroke-width="5" fill="none"/>
+<path d="M103 282L74 222" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M161 282L190 222" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M219 282L190 222" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M277 282L306 222" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M335 282L306 222" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M393 282L422 222" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M451 282L422 222" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M74 222L132 162" stroke="#00745f" stroke-width="5" fill="none"/>
+<path d="M190 222L132 162" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M306 222L364 162" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M422 222L364 162" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M132 162L248 102" stroke="#00745f" stroke-width="5" fill="none"/>
+<path d="M364 162L248 102" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M248 102L389 50" stroke="#00745f" stroke-width="5" fill="none"/>
+<path d="M530 102L389 50" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M530 102L530 313" stroke="#994414" stroke-width="2" fill="none"/>
+<path d="M45 282L45 313" stroke="#00745f" stroke-width="2" fill="none"/>
+<path d="M103 282L103 313" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M161 282L161 313" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M219 282L219 313" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M277 282L277 313" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M335 282L335 313" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M393 282L393 313" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<path d="M451 282L451 313" stroke="#9aa8ba" stroke-width="2" fill="none"/>
+<circle cx="45" cy="282" r="10" fill="#00745f"/>
+<circle cx="103" cy="282" r="18" fill="#205dc2"/>
+<text x="103" y="289" font-size="20" fill="white" text-anchor="middle" font-weight="bold">1</text>
+<circle cx="161" cy="282" r="7" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="219" cy="282" r="7" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="277" cy="282" r="7" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="335" cy="282" r="7" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="393" cy="282" r="7" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="451" cy="282" r="7" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="74" cy="222" r="10" fill="#00745f"/>
+<circle cx="190" cy="222" r="18" fill="#205dc2"/>
+<text x="190" y="229" font-size="20" fill="white" text-anchor="middle" font-weight="bold">2</text>
+<circle cx="306" cy="222" r="7" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="422" cy="222" r="7" fill="white" stroke="#9aa8ba" stroke-width="2"/>
+<circle cx="132" cy="162" r="10" fill="#00745f"/>
+<circle cx="364" cy="162" r="18" fill="#205dc2"/>
+<text x="364" y="169" font-size="20" fill="white" text-anchor="middle" font-weight="bold">3</text>
+<circle cx="248" cy="102" r="10" fill="#00745f"/>
+<circle cx="530" cy="102" r="18" fill="#205dc2"/>
+<text x="530" y="109" font-size="20" fill="white" text-anchor="middle" font-weight="bold">4</text>
+<circle cx="389" cy="50" r="10" fill="#24354c"/>
+<rect x="21" y="313" width="48" height="42" rx="6" fill="#00745f" stroke="#00745f" stroke-width="1.5"/>
+<text x="45" y="341" font-size="21" fill="white" text-anchor="middle" font-weight="bold">12</text>
+<rect x="79" y="313" width="48" height="42" rx="6" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="103" y="341" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">48</text>
+<rect x="137" y="313" width="48" height="42" rx="6" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="161" y="341" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">32</text>
+<rect x="195" y="313" width="48" height="42" rx="6" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="219" y="341" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">37</text>
+<rect x="253" y="313" width="48" height="42" rx="6" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="277" y="341" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">51</text>
+<rect x="311" y="313" width="48" height="42" rx="6" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="335" y="341" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">43</text>
+<rect x="369" y="313" width="48" height="42" rx="6" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="393" y="341" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">28</text>
+<rect x="427" y="313" width="48" height="42" rx="6" fill="#dff3ee" stroke="#00745f" stroke-width="1.5"/>
+<text x="451" y="341" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">18</text>
+<rect x="483" y="313" width="94" height="42" rx="6" fill="#f6e6dc" stroke="#994414" stroke-width="1.5"/>
+<text x="530" y="341" font-size="21" fill="#24354c" text-anchor="middle" font-weight="bold">Key 2</text>
+<text x="248" y="387" font-size="21" fill="#00745f" text-anchor="middle" font-weight="bold">Eight anchor scripts</text>
+<text x="530" y="387" font-size="20" fill="#994414" text-anchor="middle" font-weight="bold">Fallback</text>
+<text x="300" y="430" font-size="22" fill="#205dc2" text-anchor="middle" font-weight="bold">1–4   Sibling hashes in the witness</text>
 </g>
 </svg>
