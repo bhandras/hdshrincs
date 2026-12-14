@@ -42,14 +42,18 @@ all eight of its candidates.
 
 ## Why not send addresses in advance?
 
-A list works well when the signer can predict how many addresses the wallet needs
-or can send another batch easily. Independent SHRINCS keys also cost less to spend.
+A signer can send more addresses whenever it signs. If a batch lasts until
+the next signing session, use a list. Independent keys cost less to spend.
 
-HD-SHRINCS is useful when the signer stays offline and the wallet issues many more
-addresses than it spends from. For example, sending 1,000 P2MR output roots takes
-32,000 bytes. A 1,125-byte view key lets the wallet derive all 1,000 addresses.
-If only 20 ever spend, the signer needs at most 20 of its 64 anchors. If all 1,000
-spend, at least 936 addresses need the expensive fallback.
+HD-SHRINCS fits a wallet that issues many addresses between signer contacts
+and spends from few of them. For 1,000 independent keys, the signer generates
+1,000 stateless roots. The example wallet generates four, plus 64 stateful
+anchors. Its 1,125-byte view key lets the wallet derive all 1,000 addresses
+without a refill.
+
+If only 20 addresses ever spend, the signer needs at most 20 anchors. If all
+1,000 spend, at least 936 must use the 5,886-byte fallback. Spends that use
+the same fallback key are linkable.
 
 The [wallet specification](docs/SPEC.md) shows how two addresses can share
 candidates and still spend with different keys.
@@ -153,7 +157,9 @@ Amounts, timing and transaction history can still link payments.
 ### What happens when the pool runs out?
 
 Address derivation continues. If no candidate is free, `spend()` raises `LookupError`.
-The caller can use `spend_stateless()`. Pool top-ups are still a design question.
+The caller can use `spend_stateless()`. A pool cannot be extended. Changing
+`N` creates a new account with a new view key. Existing addresses keep their
+original candidates.
 
 ### Can I bump the fee?
 
@@ -182,8 +188,9 @@ anyone-can-spend.
 No extra consensus rule is needed if P2MR and SHRINCS are active and the
 scheme accepts a key with a zero stateless root. The wallet handles derivation
 and allocation. Nodes verify one script path. The pinned verifier accepts it,
-but the draft does not specify it. [Issue #17](https://github.com/bhandras/hdshrincs/issues/17)
-tracks that question and the separate rules for generating signing keys.
+but the draft does not specify this use. Its key generator produces both
+roots together. This wallet generates them separately, so a library that
+enforces the draft's signing rules may reject the keys.
 
 ### Why does the paper say 679 bytes?
 

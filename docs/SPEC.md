@@ -10,18 +10,26 @@ these outputs.** The Bitcoin rules below are proposals.
 
 ## Why derive addresses instead of sending a list?
 
-A signer can generate a batch of independent SHRINCS addresses in advance.
-For P2MR the watch-only wallet needs just the 32-byte root of each output
-if the network and encoding are agreed. That is a good choice when the
-number of addresses is predictable and the signer can replenish the list.
+A signer can send another batch of addresses whenever it signs. If each batch
+lasts until the next signing session, a list is simpler and cheaper to spend
+from. If the list runs out sooner, the wallet needs the signer to issue a
+new address. It can still receive payments to addresses already issued.
 
-HD-SHRINCS makes a different trade-off. The signer exports a pool of public
-roots once. The watch-only wallet can derive more addresses than there are
-roots, without asking the signer for another batch. The pool limits how many
-**distinct addresses can spend cheaply**.
+HD-SHRINCS fits a wallet that issues many addresses between signer contacts
+and spends from few of them. For 1,000 independent keys, the signer generates
+1,000 stateless roots. The [README wallet](../README.md#example-usage) uses
+four stateless roots and 64 stateful anchors. It can keep issuing addresses
+even when every anchor is taken.
 
-For the [README wallet](../README.md#example-usage), the view key is 1,125 bytes.
-Compare the data sent to the watch-only wallet, excluding shared parameters.
+The trade-off is how many **distinct addresses can spend cheaply**. If only
+20 of 1,000 addresses ever spend, the signer needs at most 20 anchors. If all
+1,000 spend, at least 936 must use the fallback. A plain SHRINCS first spend
+costs an estimated 607 witness bytes. This wallet uses 753 bytes on the first
+fast spend and 5,886 on fallback. Spends with the same fallback key are linkable.
+See [measurements and simulation](COSTS.md#how-often-does-the-fallback-matter).
+
+Both designs put a 32-byte root in the output. With a shared network and
+encoding, a list needs only those roots. The table compares off-chain transfers.
 
 | Addresses to issue | List of P2MR roots | HD-SHRINCS view key |
 |---:|---:|---:|
@@ -29,21 +37,12 @@ Compare the data sent to the watch-only wallet, excluding shared parameters.
 | 64 | 2,048 B | 1,125 B |
 | 1,000 | 32,000 B | 1,125 B |
 
-The view key takes fewer bytes starting at 36 roots. That comparison covers
-initial transfer only. A plain SHRINCS first spend is an estimated 607 witness
-bytes. HD-SHRINCS uses 753 bytes on the first fast spend and 5,886 on fallback.
-Both designs put a 32-byte root in the output.
+The view key takes fewer bytes starting at 36 roots. A list in batches of 64
+needs 15 refills to reach 1,000 addresses. Refills can coincide with signing.
 
-A list in batches of 64 needs 15 more signer contacts to issue 1,000 addresses
-after the first batch. With no further contact, issuance stops at 64.
-The view key needs no refill for issuance. To rescan, keep track of the indices
-issued, including gaps. With a list, retain the corresponding roots or regenerate
-them with the signer. With a view key, derive them again locally.
-
-If only 20 of 1,000 issued addresses ever spend, the signer needs at most
-20 anchor assignments. If all 1,000 spend, at least 936 distinct addresses
-must use fallback with this pool. A list of 1,000 independent keys avoids
-that competition. See [measurements and simulation](COSTS.md#how-often-does-the-fallback-matter).
+For rescans, record the issued indices, including gaps. With a list, retain
+the roots or regenerate them with the signer. With a view key, derive them
+again locally.
 
 ## 1. Export a view key
 
@@ -177,10 +176,9 @@ uses a placeholder flag (`0x01`), signature cost and empty context. The
 the candidate key layout, but the draft does not specify disabling the
 stateless slot this way. The paper states the extra assumption explicitly.
 
-[Issue #17](https://github.com/bhandras/hdshrincs/issues/17) tracks support for
-these keys. The pinned verifier accepts both forms. The draft's key generator
-produces both roots together. This wallet derives the components separately,
-so a library that enforces the draft's key import rules may refuse them.
+The draft's key generator produces both roots together. This wallet derives
+the components separately, so a library that enforces the draft's signing
+rules may refuse them.
 
 The [lab reference](LAB.md) covers the exact signature layouts, test vectors,
 state file and other research formats.
