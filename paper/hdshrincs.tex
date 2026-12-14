@@ -26,75 +26,55 @@
 \newcommand{\Root}{\mathsf{RootFromSig}}
 \newcommand{\lean}[1]{\texttt{#1}}
 
-\title{HD-SHRINCS: watch-only key derivation for hash-based Bitcoin signatures\\
-\large A budgeted hash-only fast path with a hidden zero-knowledge fallback}
+\title{HD-SHRINCS: watch-only address derivation for hash-based Bitcoin signatures}
 \author{hdshrincs contributors\thanks{Research draft. Not peer reviewed. Prepared with AI assistance
 (drafting and Lean proofs by Claude, independent checks by a second model; see Section~\ref{sec:method}).
 Do not use with funds.}}
-\date{December 2026, draft v0.6}
+\date{December 2026, draft v0.7}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-SHRINCS is a hash-based signature proposal for Bitcoin with 548-byte stateful signatures and a
-stateless fallback. It has no analogue of a BIP32 extended public key: nobody but the signer can
-compute a fresh public key. We describe a wallet construction that gives a watch-only party a
-compact view key from which it derives 32-byte destinations without the signer, as many as the
-index space allows, while spends stay unlinkable to anyone without the view key. A normal spend is a
-679-byte witness, 83 bytes more than plain SHRINCS, and uses only hashing. The view key carries a
-pool of $N$ one-time anchors (16 bytes each) and every destination commits to $K$ of them; a fast
-spend opens one unused anchor. When a destination has no unused anchor, or signing state is lost,
-the signer uses a stateless fallback: a 4{,}346-byte proof of knowledge over a nested AES relation,
-for a 4{,}395-byte witness, which is smaller than SHRINCS's own 5{,}777-byte stateless signature.
-Several fallback inputs of one wallet can share one proof, at 753 bytes per extra input.
-The construction also fits a P2MR script tree, where it needs a SHRINCS signature check (a
-CHECKSIGMUX scheme flag) and nothing specific to this scheme: a hash-only variant replaces the proof by a SHRINCS stateless signature
-under one of $M$ shared keys, at the price of linking the fallback spends that share a key.
-We give security definitions, single-wallet reductions with concrete bounds, a heuristic counting
-argument for why the hash-only path is budgeted, a Lean~4 formalization of the deterministic case
-analysis in the unforgeability proof, and a prototype with measured sizes.
+A wallet can issue many receiving addresses while its signer is offline, even if only a few
+of those addresses will ever spend. We give a watch-only wallet a pool of public roots.
+Each address commits to several candidate stateful SHRINCS keys and one stateless fallback.
+The signer assigns a candidate on the first fast spend. With 64 anchors and four fallback
+keys, a 1{,}125-byte view key covers a 32-bit address index space. At most 64 distinct
+addresses can use the fast path. With eight candidates, a first fast spend takes 753 witness
+bytes, 146 more than the estimated cost of an independent SHRINCS key on P2MR.
+A stateless spend takes 5{,}886 bytes and reveals which fallback key was used.
+We give conditional single-wallet arguments for unforgeability and unlinkability up to this
+leakage and the allocation policy. Lean checks the deterministic case analysis.
+The proposed Bitcoin rules and the treatment of disabled key slots remain open.
 \end{abstract}
 
 \section{Introduction}
 
-BIP32 lets a wallet hand out an extended public key. Its holder derives fresh addresses forever and
-cannot spend. The construction uses the linearity of elliptic-curve keys. Hash-based signatures have
-no such structure. The SHRINCS authors state the gap directly: there is no public-key
-rerandomization, and in reply to the NAEST proposal, ``no one but the signer can compute a fresh
-public key for the stateful part''~\cite{shrincs,naest}.
+A signer can send a watch-only wallet a list of independent output roots. The list is simple,
+and each key can spend without competing for capacity. The signer must anticipate the number
+of addresses that will be issued or be available to replenish the list. We ask how to provision
+for the smaller number of addresses that may actually spend.
 
-Conduition's HD wallet proposal~\cite{pqhd} keeps BIP32 for a Schnorr leaf and adds one SPHINCS
-key per account as a backup leaf of a P2MR output. The key cannot be rerandomized, so every
-unhardened child commits to the same one, hidden until spent by a per-address nonce in the leaf
-script. Everyday spends there are not post-quantum, and backup spends of one account reveal the
-same key. Our option leaves use the same nonce idea (the blind) but each hides a different one-time
-key, and our fallback replaces the shared key by a proof, so fallback spends do not link either.
+BIP32 derives non-hardened public keys using elliptic-curve arithmetic. SHRINCS~\cite{shrincs}
+does not offer this operation. Instead we derive new commitments to a fixed set of signing
+keys. A per-address blind changes each leaf commitment, and an allocation rule keeps two
+different addresses from revealing the same anchor. The view key holder can still track the
+entire account.
 
-Two other partial answers exist. NAEST~\cite{naest} replaces the signature by a zero-knowledge proof over
-nested AES evaluations, which gives unlimited unlinkable derivation at 7{,}210 bytes per signature
-(FAEST-128f estimate). ZKPoSP/QBIP32~\cite{zkposp} proves seed provenance with general-purpose
-proofs of about 0.28~MB per signature. Neither keeps the short stateful path that motivates SHRINCS.
+\paragraph{Related work.}
+Conduition's HD wallet proposal~\cite{pqhd} keeps Schnorr for everyday spends and hides a shared
+SPHINCS backup key behind a per-address nonce. We use this nonce technique for both kinds
+of leaves and use hash-based signatures on both paths. NAEST~\cite{naest} and
+ZKPoSP/QBIP32~\cite{zkposp} explore proof-based approaches. Appendix~\ref{sec:scheme}
+studies a separate construction that hides a shared fallback authority. Its additional
+verifier and assumptions apply only to that experiment.
 
-\paragraph{Contribution.} We combine a hash-only path and a proof-based path under one destination.
-\begin{itemize}[nosep]
-\item \textbf{Scheme} (Section~\ref{sec:scheme}). View key of $49+16N$ bytes. Fast spend of
-$615+16(\log_2 K+1)$ bytes, 679 at $K=8$, independent of $N$. Fallback spend of 4{,}395 bytes, or $3642+753n$ bytes for $n$ inputs sharing one proof.
-\item \textbf{Model and proofs} (Sections~\ref{sec:model}--\ref{sec:proofs}). Unforgeability against
-view-key holders and unlinkability against parties without the view key, for one wallet, with
-concrete bounds. The native 16-byte hash term is $4Kq_H/2^{128}$, with no factor
-for the number of addresses, because every hash input carries a per-address salt.
-\item \textbf{Why a budget} (Section~\ref{sec:lower}). A heuristic counting argument:
-a hash-only scheme whose verifier recomputes a commitment needs about one security level of
-view-key bits per unlinkable spend. It is conditional and not a theorem.
-\item \textbf{Lean} (Section~\ref{sec:lean}). The case split of the unforgeability proof is machine
-checked under a second-preimage hypothesis on the hashes.
-\item \textbf{Measurements} (Section~\ref{sec:eval}). Prototype sizes, pool utilisation, Bitcoin weight.
-\end{itemize}
-
-\paragraph{What this is not.} There is no consensus proposal, no audited code, and no proof for the
-assumptions listed in Section~\ref{sec:assumptions}. The fallback depends on a proof system and on
-AES used in a non-standard way. Section~\ref{sec:limits} lists the open problems.
+\paragraph{Scope.}
+Section~\ref{sec:p2mr} describes the wallet. Section~\ref{sec:cost} compares address lists
+and pools. Sections~\ref{sec:model}--\ref{sec:qrom} give the model and the classical and
+quantum arguments. Section~\ref{sec:lean} separates the machine-checked results from
+the paper arguments. The prototype uses synthetic transactions.
 
 \section{Background}\label{sec:background}
 
@@ -108,10 +88,9 @@ category~1.
 
 \paragraph{Notation.} $\lambda=128$. $\PRF$ is HMAC-SHA256. $\Hs$ is SHA-256 with a domain tag,
 truncated to 16 bytes; $\Hd$ is tagged SHA-256. Tags make the hashes with different roles
-independent. $E$ is AES-128 and
-\[
-  \F(k,v) = E_k(v)\oplus v .
-\]
+independent in our model. Write $I$ for the number of address indices ($2^{32}$ in the
+prototype). A zero slot $0^{16}$ consists of sixteen zero bytes.
+
 An \emph{anchor} is the stateful part of SHRINCS on its own: a seed $\mathit{pkseed}$, a tree of
 $d+1$ WOTS+C leaves, and a 16-byte root $T$. $\Root(\mathit{pkseed},M,\sigma)$ is the public
 recomputation of the root from a signature; a signature is valid for $T$ iff it returns $T$. In the
@@ -120,91 +99,80 @@ that the recomputed root equals it; the key is $\mathit{pkseed}\,\|\,0^{16}\,\|\
 the draft's own verifier. We keep the short notation: $\Root(\mathit{pkseed},M,\sigma)=T$ means
 that this check passes with claimed root $T$. Only that equation is used below.
 
-\section{The scheme}\label{sec:scheme}
+\section{The hash-only P2MR wallet}\label{sec:p2mr}
 
-Parameters: pool size $N$, choices per address $K$ (a power of two), anchor depth $d$, public
-constant $c$.
+\paragraph{View key.}
+The signer creates $N$ stateful trees of depth $d$ and $M$ stateless keys.
+It exports a 32-byte chain code $C$, one byte for the number $K$ of choices,
+two bytes for each count $N,M$, and the 16-byte public roots of both pools.
+The total is $37+16(N+M)$ bytes. The secret keys remain with the signer.
+The example uses eight choices, depth three, and $w=16$.
 
-\paragraph{Keys.} The signer holds a chain code $C$ (32 bytes), an authority $a$ (16 bytes) and an
-anchor master key, from which it derives one secret per anchor. The three are independent and
-uniform. This matters: $C$ is given to the view-key holder, so nothing secret may be computed from
-it. The prototype derives the three from one seed with HMAC under distinct labels, which we treat
-as independent sampling. Anchor $t\in[N]$ has
-$\mathit{pkseed}_t=\PRF(C,\texttt{pkseed},t)$ and root $T_t$. The fallback root is $R=\F(c,a)$.
+\paragraph{Address derivation.}
+For each index $i$, the watch-only wallet derives an ordered list of $K$ distinct
+anchor indices and a fallback index using separate PRF labels under $C$.
+The public seed for a key depends on its index in its pool. A 16-byte blind
+depends on the address index and the leaf position, with a separate label
+for the fallback. The output is a Pay-to-Merkle-Root script tree
+(BIP360~\cite{bip360}). Its root combines the balanced subtree of candidate
+leaves with a single fallback leaf. Each branch sorts its two child hashes.
+
+\paragraph{Scripts.}
+Both scripts use the same CHECKSIGMUX~\cite{checksigmux} template.
 \[
-  \V = (K,\; C,\; R,\; T_0,\dots,T_{N-1}), \qquad |\V| = 49+16N \text{ bytes}.
+\langle b\rangle\ \texttt{OP\_DROP}\ \langle\phi\|p\|u\|t\rangle\ \texttt{OP\_CHECKSIG}
 \]
+The blind $b$ is committed by the leaf hash. The script drops it before the
+signature check. Each script occupies 69 bytes, with leaf version \texttt{0xc2}.
+The byte $\phi$ selects SHRINCS. The public seed $p$ and each root slot are 16 bytes.
+\begin{center}\begin{tabular}{@{}lll@{}}\toprule
+Leaf & Stateless slot $u$ & Stateful slot $t$\\\midrule
+Candidate $a$ & $0^{16}$ & Anchor root $T_a$\\
+Fallback $k$ & Stateless root $S_k$ & $0^{16}$\\\bottomrule
+\end{tabular}\end{center}
 
-\paragraph{Address $i$.} Computed from $\V$ alone:
-\begin{align*}
- s_i &= \PRF(C,\texttt{salt},i) &
- (t_{i,0},\dots,t_{i,K-1}) &= \text{$K$ distinct indices from } \PRF(C,\texttt{pick},i,\cdot)\\
- b_{i,j} &= \PRF(C,\texttt{blind},i,j) &
- \ell_{i,j} &= \Hs(\texttt{opt},\, s_i,\, j,\, \mathit{pkseed}_{t_{i,j}},\, T_{t_{i,j}},\, b_{i,j})\\
- y_i &= \F(s_i,R) &
- f_i &= \Hs(\texttt{fb},\, s_i,\, y_i)\\
- &&
- D_i &= \Hd(\texttt{dest},\, s_i,\, \mathsf{MR}_{s_i}(\ell_{i,0},\dots,\ell_{i,K-1}),\, f_i)
-\end{align*}
-$\mathsf{MR}_s$ is a binary Merkle root whose node hash is
-$\Hs(\texttt{node}, s, \mathit{height}, \mathit{index}, \mathit{left}, \mathit{right})$.
-All 16-byte values are truncations. $D_i$ is the 32-byte destination that goes on chain.
+\paragraph{Compatibility.}
+The pinned SHRINCS verifier accepts both forms. Its draft describes disabling the
+stateful component. Our candidate keys also require support for a disabled stateless
+component (Assumption~\ref{as:slot}). The wallet generates each component separately,
+whereas the draft's key generator produces both roots. A library may therefore reject
+these keys at import. \href{https://github.com/bhandras/hdshrincs/issues/17}{Issue 17}
+tracks the question. Deployment would require P2MR and an active SHRINCS scheme
+that accepts these keys. The prototype's flag and verification cost are placeholders.
 
-\paragraph{Fast spend.} The signer picks an anchor $t=t_{i,j}$ that no other address has used
-(Section~\ref{sec:alloc}), signs $M=D_i\,\|\,m$ with its next unused leaf, and outputs
-\[
-  w = (\,j,\ \log_2 K,\ s_i,\ \mathit{pkseed}_t,\ b_{i,j},\ T_t,\ \sigma,\ \text{siblings},\ f_i\,).
-\]
-With the sent root $T'$, the verifier computes the leaf
-$\Hs(\texttt{opt},s,j,\mathit{pkseed}_t,T',b)$, folds the siblings using the bits of $j$, and accepts
-iff $\Hd(\texttt{dest},s,\cdot,f)=D$ and $\Root(\mathit{pkseed}_t, D\|m,\sigma)=T'$. The root is sent
-because the draft's message hash takes it as an input. An address keeps its anchor for later
-signatures (fee bumps). The final two leaves have equally long paths.
+\paragraph{Spending.}
+Check the output being spent against the address tree. For a first fast spend, select
+a free candidate uniformly. Persist its assignment to this address and advance its leaf
+counter before signing. Later fast spends use successive leaves of the same anchor.
+If no candidate is free, the anchor is exhausted or the signer lacks reliable state,
+the caller can request a stateless signature. The verifier needs only the transaction
+context, the output and the witness. It checks the script path and signature.
+The witness includes the signature with an explicit hash type, the script and the
+control block. The BIP342 signature message uses $\phi$ as the key version.
 
-\paragraph{Fallback spend.} The signer outputs
-$w=(s_i,\ y_i,\ \mathsf{MR}_{s_i}(\ldots),\ \pi)$ where $\pi$ is a non-interactive proof of
-knowledge of $a$ for the statement $(s_i,y_i)$ of the relation
-\begin{equation}\label{eq:rel}
-  \mathcal{R} = \{\,((x,y),\,a) \;:\; y = \F(x,\F(c,a))\,\},
-\end{equation}
-with $D_i\|m$ absorbed into the Fiat--Shamir transcript. The verifier checks the opening against $D$
-and then $\pi$. No signing state is used. The prototype instantiates $\pi$ with VOLE-in-the-Head
-(FAEST v3, EM-128s parameters) over AES with a public key schedule, as in NAEST~\cite{naest} but with
-the key and input roles chosen to keep the key schedule out of the witness. The salt doubles as the
-public AES key of the outer block, so the opening is the salt, $y_i$ and the option root.
-
-\paragraph{The circuit.} FAEST v3 checks an AES call by committing the state after rounds 2, 4, 6
-and 8 and matching one round forward against one round backward between committed points, at degree
-7. The inner call also commits its last state, because $R$ is secret. The outer call does not: its
-ciphertext is $y_i\oplus R$, affine in a public value and in committed wires. The witness is
-$96+64n$ bytes for $n$ outer calls and the proof is $3642+704n$ bytes. The 48-byte header of the
-proof library is a function of the circuit and parameters; the verifier rebuilds it and it is not
-sent.
-
-\paragraph{Shared proof.} One proof can cover the statements $(s_j,y_j)$ of $n$ addresses of one
-wallet, with all $n$ destinations and the message in the transcript. The $n$ inputs then cost
-$49n+3642+704n$ bytes in total: 6{,}654 for four inputs and 15{,}690 for sixteen, against 4{,}395
-each. The inputs are linked to each other, which spending them in one transaction already does.
-This matters after a restore, when every spend is a fallback spend. Where the shared proof sits in
-a transaction is a consensus design question we leave open; the theorems below cover $n=1$.
-
-\paragraph{Sizes.} Fast: $3 + 64 + (532+16\min(q+1,d)) + 16(\log_2K+1)$ bytes while
-$\min(q+1,d)\le 8$, where the leaf index is one byte; 679 for $K=8$, $q=0$.
-Fallback: $49 + 4346 = 4395$ bytes. Both are measured (Section~\ref{sec:eval}).
+\paragraph{Example.}
+With the public README seed, $N=64$, $M=4$ and account zero, index 7 has candidates
+$(12,48,32,37,51,43,28,18)$. Index 14 has candidates $(32,18,12,49,16,15,62,36)$.
+If index 7 claims anchor 12, index 14 can still use 32 or 18 when free.
+Both addresses choose fallback key 2. Spending both by fallback reveals the common
+public seed and root. For $F$ distinct indices chosen independently of key assignment,
+the expected number of pairs sharing a fallback key under uniform selection is
+$F(F-1)/(2M)$. Repeated spends from one address are already linked.
 
 \subsection{Choosing the anchor}\label{sec:alloc}
-The revealed position $j$ must not depend on the state of the pool. Taking the first unused pick
+The allocation rule must avoid a bias in the position $j$ of the chosen candidate. Taking the first unused pick
 in leaf order would make $j=0$ likely in a new wallet and unlikely in a used one, which is a
 fingerprint. The rule is: \emph{choose the anchor by a rule that looks at anchors, never at leaf
 positions and never at anchor contents}, for example uniformly among the unused picks. This is
-Rule~A of Section~\ref{sec:model}; Lemma~\ref{lem:pos} shows $j$ is then uniform.
+Rule~A of Section~\ref{sec:model}. Lemma~\ref{lem:pos} gives the required joint conditioning
+for the argument about position.
 
-\subsection{Top-up and restore}
-The signer is present at every spend and can hand the view-key holder further anchors then. An
-address derived before a top-up keeps its picks, so $N$ must cover the addresses issued between two
-signer contacts that will later be spent. After a restore from seed alone the signer does not know
-which leaves were used. It must use the fallback for every existing address and generate a new pool
-from randomness that is not in the seed. This is the SHRINCS rule for lost state.
+\subsection{Capacity and recovery}
+Changing $N$ changes the account secret in the prototype. Appending roots cannot
+extend an existing account. A fresh account needs a separate view key, and existing
+addresses keep their original candidates. A seed-only restore recovers addresses but
+loses the history of used leaves, including signatures never broadcast. Use the stateless
+fallback for those addresses. Never reset a used pool's counters.
 
 \paragraph{Seed from BIP39 words.} The 32-byte seed can come from an existing BIP39
 backup~\cite{bip39}. Let $s$ be the 64-byte BIP39 seed of the words and
@@ -216,12 +184,65 @@ distinct public keys is modelled as two independent random functions of $s$. The
 and any passphrase restore the view key and every address. They do not restore the signing state, so the rule above applies
 to a wallet restored from words.
 
+\subsection{The budget}
+
+\begin{proposition}[Budget]\label{prop:budget}
+With $N$ anchors, any assignment of anchors to $N+1$ addresses gives two addresses the same anchor
+(\lean{shared\_anchor}). Any observer recomputes that anchor's root from both witnesses.
+\end{proposition}
+So at most $N$ addresses can be spent on the fast path, after which the signer falls back.
+Section~\ref{sec:lower} gives a heuristic reason to think this is inherent to hash-only paths.
+
+\section{Comparison with independent addresses}\label{sec:cost}
+
+A list of 1{,}000 independent P2MR roots costs 32{,}000 bytes upfront. In batches
+of 64 it costs 2{,}048 bytes initially and requires 15 more signer contacts, with
+40 roots in the last batch. With $N=64$ and $M=4$, one view key costs fewer bytes
+than 36 roots. Both approaches need a record of issued indices for efficient rescans.
+A list also needs the roots themselves or access to the signer to regenerate them.
+
+\paragraph{Witness cost.}
+A plain first SHRINCS witness on P2MR costs an estimated 607 bytes. At $K=8$,
+four additional sibling hashes and 18 bytes for the blind add 146 bytes.
+For $d=3$, successive fast witnesses cost 753, 769, 785 and 785 bytes.
+A stateless signature occupies 5{,}777 bytes, or 5{,}886 bytes with the hash type,
+script, control block and witness framing. The corresponding first fast and fallback
+inputs cost 229.25 and 1{,}512.50 virtual bytes, including 41 non-witness bytes each.
+
+\paragraph{Occupancy.}
+Assume one spend per distinct address, intact signer state, independent uniform
+candidate sets and a request order independent of those sets. If $a$ anchors are taken,
+the next request falls back with probability
+$p_a=\binom{a}{K}/\binom{N}{K}$, zero for $a<K$. Starting at $a=0$, a request stays
+at $a$ with probability $p_a$ and moves to $a+1$ otherwise. After $s$ requests,
+let $A_s$ denote the number of assigned anchors. The cumulative expected fallback
+fraction is $r_s=1-\mathbb{E}[A_s]/s$. At $K=8$ the mean witness costs
+$753+5{,}133r_s$ bytes, averaged over all $s$ requests.
+
+\begin{center}\begin{tabular}{@{}rrr@{}}\toprule
+First spends $s$ & Expected fallback fraction & Mean witness (bytes)\\\midrule
+20 & 0.00019\% & 753.0\\
+50 & 1.08526\% & 808.7\\
+64 & 7.10761\% & 1{,}117.8\\
+100 & 36.04764\% & 2{,}603.3\\
+1{,}000 & 93.60000\% & 5{,}557.5\\\bottomrule
+\end{tabular}\end{center}
+
+These values use $N=64$. The independent list saves witness bytes at every load.
+The pool saves advance provisioning and permits offline issuance. For a wallet
+that spends from all 1{,}000 addresses, at least 936 require fallback even under
+an optimal assignment. A larger pool changes the trade-off. At $N=256$ and
+$M=4$ the view key takes 4{,}197 bytes, and the expected mean at 100 first
+spends is 753.2 bytes.
+
 \section{Security model}\label{sec:model}
 
-A wallet scheme is $(\mathsf{Gen},\mathsf{Addr},\mathsf{Spend},\mathsf{Verify})$ with
-$\mathsf{Gen}\to(\mathit{sk},\V)$, $\mathsf{Addr}(\V,i)\to D_i$,
-$\mathsf{Spend}(\mathit{sk},i,m,\mathit{path})\to w$ and $\mathsf{Verify}(D,m,w)\to\{0,1\}$.
-The signer is stateful and honest about state. A leaf signs once.
+A wallet has four algorithms. $\mathsf{Gen}$ produces the signing key $\mathit{sk}$
+and view key $\V$. The watch-only wallet computes $D_i=\mathsf{Addr}(\V,i)$.
+The signer returns a witness $w=\mathsf{Spend}(\mathit{sk},i,m,\mathit{path})$
+or reports that the requested path is unavailable. The verifier evaluates
+$\mathsf{Verify}(D,m,w)\in\{0,1\}$. We assume an honest signer that records
+every used one-time leaf and never reuses it.
 
 \paragraph{Sampling convention.} After replacing the PRF by a random function, we require
 uniform ordered sampling without replacement for the $K$ picks and independent uniform
@@ -268,6 +289,10 @@ extended with the spending witnesses. It excludes what no signature scheme can h
 timing, the transaction graph, repeated spends of one destination, and the fact that a spend used
 the fallback.
 
+For the hash-only wallet we use the modified ideal game in
+Definition~\ref{def:unl-ho}. It preserves the shared fallback keys as well as the
+scheduler. Definition~\ref{def:unl} alone applies to the native experiment.
+
 \subsection{Assumptions}\label{sec:assumptions}
 \begin{assumption}[Hashes]\label{as:ro} $\Hs$ and $\Hd$, per tag, are independent random oracles.
 \end{assumption}
@@ -279,116 +304,6 @@ and uniform. Given $C$, all $T_t$ and a signing oracle that signs at most $d+1$ 
 it is hard to output $(t,M^\ast,\sigma^\ast)$ with $\Root(\mathit{pkseed}_t,M^\ast,\sigma^\ast)=T_t$
 and $M^\ast$ never signed under key $t$. Advantage $\Adv^{\mathrm{sig}}$.
 \end{assumption}
-\begin{assumption}[Proof system]\label{as:zk} The proof system for $\mathcal{R}$ has an efficient
-simulator, defined on every statement, that answers adaptive queries; real and simulated proofs of
-true statements are indistinguishable with advantage $\Adv^{\mathrm{zk}}$ per proof. It is
-simulation-extractable: from an accepting proof for a (statement, context) pair that the simulator
-did not answer, a witness can be extracted except with probability $\Adv^{\mathrm{se}}$.
-\end{assumption}
-\begin{assumption}[$\F$ is one-way under the fixed key]\label{as:ow} Given $R=\F(c,a)$ for uniform
-$a$, finding $a'$ with $\F(c,a')=R$ has advantage $\Adv^{\mathrm{ow}}$.
-\end{assumption}
-\begin{assumption}[$\F$ is second-preimage resistant in its input]\label{as:spr} Sample uniform $a$
-and $C$ and give both to the solver. It is hard to output $(i,a')$ with $\F(c,a')\ne\F(c,a)$ and
-$\F(s_i,\F(c,a'))=\F(s_i,\F(c,a))$, where $s_i=\PRF(C,\texttt{salt},i)$. Advantage
-$\Adv^{\mathrm{spr}}$.
-\end{assumption}
-\begin{assumption}[Hidden-input pseudorandomness]\label{as:hprf} For uniform secret $a$ and distinct
-public uniform $x_1,\dots,x_q$, the values $\F(x_k,\F(c,a))$ are indistinguishable from uniform.
-Advantage $\Adv^{\mathrm{hprf}}(q)$.
-\end{assumption}
-
-\begin{remark}\label{rem:f}
-Assumption~\ref{as:sig} is stated with seeds derived from the public $C$ because the view-key holder
-knows $C$. It follows from the usual statement with uniform seeds if $\PRF(C,\cdot)$ is modelled as
-a random oracle. Assumptions~\ref{as:ow}--\ref{as:hprf} hold in the ideal cipher model with advantage
-about $q/2^{128}$. Assumption~\ref{as:ow} is the one-wayness FAEST-EM relies on, with one
-difference: the public key $c$ is the same for all wallets, so an adversary who holds $u$ view keys
-tests one guess against $u$ targets. Assumption~\ref{as:hprf} is not a standard assumption on AES:
-the secret is the \emph{plaintext} and the varying public value is the \emph{key}. NAEST uses the
-standard direction ($y=E_{R}(x)$) at the cost of 448 more witness bits per AES call, about 616
-proof bytes.
-\end{remark}
-
-\section{Theorems}\label{sec:proofs}
-
-Both theorems are for one wallet and a classical adversary. Section~\ref{sec:qrom} treats a
-quantum adversary for the hash-only mode. $I$ is the size of the index space
-($2^{32}$ in the prototype) and $q_{fb}$ the number of fallback queries.
-
-\begin{theorem}[W-UF]\label{thm:uf}
-Under Assumptions~\ref{as:ro}--\ref{as:spr}, for every adversary $\mathcal{A}$ there are
-adversaries with similar running time such that
-\[
- \Adv^{\mathrm{w\text{-}uf}}(\mathcal{A}) \;\le\;
- \Adv^{\mathrm{sig}} + q_{fb}\Adv^{\mathrm{zk}} + \Adv^{\mathrm{se}} + \Adv^{\mathrm{ow}} + \Adv^{\mathrm{spr}}
- + \Adv^{\mathrm{prf}}_{2I} + \frac{4K\,q_H}{2^{128}} + \frac{I\,q_H + I^3}{2^{256}} .
-\]
-\end{theorem}
-
-\begin{proof}
-\emph{Key event.} Let $E_C$ be the event, over the choice of $C$, that three indices share a salt
-or that two indices share both the salt and the blind $b_{\cdot,0}$. A distinguisher with $2I$
-oracle evaluations and no key can test $E_C$, so
-$\Pr[E_C]\le\Adv^{\mathrm{prf}}_{2I}+I^3/2^{256}$. Assume $\lnot E_C$: at most $\mu=2$ addresses
-share a salt.
-
-\emph{Hash event.} Call \textsf{Bad} the event that some oracle query, by the adversary or by the
-game, on an input that is not the honest input of the value it returns,
-\begin{enumerate}[nosep,label=(B\arabic*)]
-\item is a destination query and returns an honest destination $D_i$; or
-\item is an option-leaf or node query with salt $s$ and returns a leaf or node digest of the option
-tree of an address with salt $s$; or
-\item is a fallback-leaf query with salt $s$ and returns $f_i$ of an address with salt $s$.
-\end{enumerate}
-A destination query has $I$ targets. A 16-byte query has at most $\mu(2K-1)<4K$ targets: the $K$
-leaves and $K-1$ nodes of at most two trees. Each (query, target) pair collides with probability
-$2^{-128}$ or $2^{-256}$, whichever value is defined last, so
-$\Pr[\textsf{Bad}]\le 4Kq_H/2^{128}+Iq_H/2^{256}$.
-
-\emph{Distinct destinations.} Outside $E_C$ and \textsf{Bad}, $D_i\ne D_{i'}$ for $i\ne i'$. If the
-salts differ, the destination inputs differ. If they agree, the blinds $b_{i,0},b_{i',0}$ differ,
-so the leftmost leaf inputs differ, so by (B2) the leaf digests and then every digest up to the
-roots differ. Either way equal destinations would be (B1).
-
-\emph{Case split.} Outside \textsf{Bad}, the hashes \emph{bind} address $i^\ast$: this is the
-hypothesis \lean{Prims.Binds} of the Lean development (Section~\ref{sec:lean}), up to one step.
-\lean{Prims.Binds} quantifies over all inputs and \textsf{Bad} only over queried ones. The digest
-types are abstract in Lean, so apply the theorem to $H'$, which agrees with the oracle on every
-queried input and sends each unqueried input to a fresh symbol of its own. The verification of
-$w^\ast$ and the derivation of address $i^\ast$ evaluate only queried inputs, so they are unchanged
-under $H'$, and $H'$ satisfies \lean{Prims.Binds} for $i^\ast$ exactly when \textsf{Bad} did not
-occur. The theorem \lean{forgery\_reduces} then gives: either
-\begin{enumerate}[nosep,label=(\alph*)]
-\item $w^\ast$ contains $\sigma^\ast$ with
-$\Root(\mathit{pkseed}_t, D_{i^\ast}\|m^\ast,\sigma^\ast)=T_t$ for an anchor $t$ committed in
-address $i^\ast$; or
-\item $w^\ast$ contains $\pi^\ast$ accepted for the statement $(s_{i^\ast},y_{i^\ast})$ and context
-$D_{i^\ast}\|m^\ast$;
-\end{enumerate}
-and in both cases no honest signature or proof was issued on $D_{i^\ast}\|m^\ast$, because the
-signer only signs $D_i\|m$ for recorded $(i,m)$ and destinations are distinct.
-
-\emph{Case (a).} A reduction receives $C$, the roots $T_t$ and a signing oracle from the game of
-Assumption~\ref{as:sig}. It chooses $a$ itself, answers fast queries with the oracle and fallback
-queries with real proofs, and outputs $(t, D_{i^\ast}\|m^\ast, \sigma^\ast)$.
-
-\emph{Case (b).} Replace the honest proofs by simulated ones ($q_{fb}\Adv^{\mathrm{zk}}$). Extract
-$a'$ from $\pi^\ast$ ($\Adv^{\mathrm{se}}$); the pair (statement, context) is fresh. Then
-$y_{i^\ast}=\F(s_{i^\ast},\F(c,a'))$. If $\F(c,a')=R$, a reduction that received $R$ as a
-one-wayness challenge, chose $C$ and the anchors itself and simulated all proofs has inverted
-$\F(c,\cdot)$. Otherwise a reduction that received $(a,C)$ outputs $(i^\ast,a')$ and breaks
-Assumption~\ref{as:spr}.
-\end{proof}
-
-\begin{remark}[What the bound says]
-The per-address salt keeps the number of addresses and anchors out of the 16-byte hash term.
-The 32-byte destination term still depends on the index space size $I$.
-The factor $4K$ comes from the model
-used in Lean, where node hashes carry a height but no index; the prototype also hashes the node
-index, which would reduce $4K$ to a small constant. This native result covers one wallet and classical adversaries. Across $u$ wallets the fixed constant $c$ gives one-wayness $u$ targets
-(Remark~\ref{rem:f}).
-\end{remark}
 
 \begin{lemma}[Position]\label{lem:pos}
 Replace $\PRF(C,\cdot)$ by a random function. Suppose that, up to the first successful fast
@@ -416,291 +331,11 @@ $\mathit{pkseed}$'') makes the choice depend on a value that the spend reveals (
 revealed seeds of one wallet come out in increasing order), and a rule that reads positions
 (``first unused pick'') biases $j$ with pool occupancy. Both are observable.
 
-\begin{theorem}[W-UNL]\label{thm:unl}
-Let $q_a$ be the number of distinct indices the adversary queries. Under
-Assumptions~\ref{as:ro}, \ref{as:prf}, \ref{as:zk}, \ref{as:hprf} and Rule A,
-\begin{align*}
- \Adv^{\mathrm{w\text{-}unl}}(\mathcal{A}) \;\le\;&
- \underbrace{2\Adv^{\mathrm{prf}} + \Adv^{\mathrm{hprf}}(q_a)}_{\text{real game}}
- + \underbrace{2q_a\Adv^{\mathrm{prf}} + q_a\Adv^{\mathrm{hprf}}(1)}_{\text{ideal game}}
- + 2\Big(q_{fb}\Adv^{\mathrm{zk}} + \frac{2\,q_H + q_a^2}{2^{128}}\Big).
-\end{align*}
-The bound does not depend on the unforgeability of the anchor signature.
-\end{theorem}
-
-\begin{proof}
-Apply these hybrids to each game. The ideal game has $q_a$ independent wallets, which is where its
-factors $q_a$ come from.
-\begin{description}[nosep,leftmargin=1.5em]
-\item[H1.] Replace $\PRF(C,\cdot)$ and the PRF that derives anchor secrets by random functions. The
-adversary has neither key, and the keys are independent of each other and of $a$.
-\item[H2.] Replace every fallback proof by a simulated proof ($q_{fb}\Adv^{\mathrm{zk}}$). The
-authority $a$ is now used only through the values $y_i$.
-\item[H3.] Replace every $y_i=\F(s_i,R)$ by a uniform value, assigned once per index. The reduction
-to Assumption~\ref{as:hprf} runs the simulator on the challenge values, true statements or not. The
-salts $s_i$ are public (a fast spend reveals them), uniform after H1, and distinct except with
-probability $q_a^2/2^{129}$, as Assumption~\ref{as:hprf} requires.
-\item[H4.] Sample every option-leaf digest and every fallback-leaf digest uniformly when its address
-is first derived, and program the oracle when the leaf is opened. Until then the leaf's input
-contains a uniform 128-bit value the adversary has not seen (the blind, or $y_i$, which is uniform after H3). With distinct
-salts (probability of a repeat $q_a^2/2^{129}$) one query names one leaf, so the adversary notices
-with probability at most $2q_H/2^{128}$. Sibling digests are computed from these leaf digests as
-before.
-\end{description}
-After H4 the two games answer each query by the same rule, by induction over the queries.
-$\mathsf{Addr}(i)$ returns the hash of fresh per-address uniform values. A fallback spend shows
-per-address uniform values and a simulated proof. Refusals have the same law in both games, because
-the scheduler and the real wallet run Rule A on identically distributed pick sets. The first fast
-spend of address $i$ shows per-address values, a uniform position (Lemma~\ref{lem:pos}) and a
-signature under an anchor whose randomness appears in no earlier answer: in the ideal game because
-it belongs to $W_i$, in the real game because Rule A assigns an anchor to one address and, after
-H4, unopened leaves do not depend on anchors. Later fast spends of $i$ continue that anchor's
-signing state in both games. Hence the transcripts are identically distributed.
-\end{proof}
-
-\subsection{The budget}
-
-\begin{proposition}[Budget]\label{prop:budget}
-With $N$ anchors, any assignment of anchors to $N+1$ addresses gives two addresses the same anchor
-(\lean{shared\_anchor}). Any observer recomputes that anchor's root from both witnesses.
-\end{proposition}
-So at most $N$ addresses can be spent on the fast path, after which the signer falls back.
-Section~\ref{sec:lower} gives a heuristic reason to think this is inherent to hash-only paths.
-
-\section{Why the hash-only path needs a budget (heuristic)}\label{sec:lower}
-
-This section is motivation. Nothing else in the paper depends on it, and it is not a theorem.
-
-Consider a wallet scheme whose algorithms use a random oracle $H$ with $\lambda$-bit outputs as a
-black box, with a deterministic verifier, and let $S=|\V|$.
-
-\paragraph{Claim (conditional, proof sketch only).}
-Let $A$ be all oracle inputs queried when deriving addresses from $\V$, at most $q$ per address,
-and $T_i$ the inputs queried by the honest verification of spend $i$. Assume: (i) the last answer
-of each verification is compared at full width with $D_i$, and every earlier answer is a full-width
-field of a later query, at most $f$ fields per query; (ii) with probability at most $\beta$ the
-last input of some $T_i$ that is new to the view-key holder lies in $A$; (iii) for independent
-wallets some two verification traces intersect with probability at most $\delta$, and the observer
-can afford all $N$ verifications. If all honest queries can be replayed in $Q$ calls and
-$p_0 = 1 - N\epsilon_{\mathrm{uf}} - \beta - \delta - \epsilon_{\mathrm{link}} > 0$, then
-\[
-   S \;\ge\; N\big(\lambda - \log_2(Q(1+qf))\big) - \log_2(1/p_0).
-\]
-\emph{Sketch.} (a) If a verification trace stayed inside what the view-key holder already queried,
-the holder could find an accepting witness by local search. So each trace has a last input
-$x_i\notin A$. (b) By (i) its answer is $D_i$ or a field of a derivation query, so the holder can
-list at most $1+qf$ candidates for $H(x_i)$ without querying $x_i$. (c) An observer who sees two
-traces intersect links them, so by (iii) the $x_i$ are distinct. (d) Predicting $N$ fresh oracle
-outputs to within lists of size $L$ from $S$ bits of advice succeeds with probability at most
-$2^S Q^N (L/2^{\lambda})^N$.
-
-\paragraph{Status.} Three stronger formulations were refuted while writing this. Two used
-adversaries with a smaller query budget than the honest algorithms. The third dropped the
-full-width condition in (i): a scheme that stores $\lambda/4$-bit hash prefixes of one-time secrets
-gets $S=N\lambda/2$ at security level $\lambda/4$. So the right reading is \emph{about one
-security-level's worth of view-key bits per unlinkable spend}. Conditions (ii) and (iii) hold for
-Lamport, WOTS, Merkle and hypertree designs, including this one, where the frontier value is the
-anchor root. The claim has been checked only informally and is not formalized in Lean. Details and
-the counterexamples are in \texttt{docs/research/codex/}.
-
-\paragraph{The other route.} A proof that hides the verification trace escapes the argument. For
-relation~\eqref{eq:rel} the measured VOLE-in-the-Head proof is $3642+704n$ bytes for $n$ outputs
-sharing one authority. The fixed part is 2{,}586 bytes, of which 1{,}648 bytes are tree openings. We found no published transparent post-quantum proof below 2~KB for
-this relation at 128-bit security; that is a survey result, not a lower bound. Projections for other
-one-way functions are in \texttt{docs/research/codex/zk-answer.md}; they range from about 3{,}250 bytes
-(Rain-3, AIM3, Lynx) to about 2{,}640 bytes (a multivariate quadratic map, with an unvalidated
-parameter set). Each needs a different proof back end and its own cryptanalysis for this use. The options we know are therefore about 16 bytes of view key per
-unlinkable spend, or about 2.6 to 4.4~KB per spend. This scheme uses the first where it can and the
-second where it must.
-
-\section{Lean formalization}\label{sec:lean}
-
-The directory \texttt{lean/} is a Lean~4 project (toolchain v4.14.0) with no dependencies. It
-contains no \texttt{sorry}. Table~\ref{tab:lean} maps statements to theorems.
-
-\begin{table}[h]\centering\small
-\resizebox{\textwidth}{!}{\begin{tabular}{@{}lll@{}}\toprule
-Statement & Lean theorem & File\\\midrule
-A tagged Merkle path opens only the honest leaf & \lean{path\_binding} & \texttt{Merkle.lean}\\
-The same for a P2MR script tree with sorted branches & \lean{script\_binding} & \texttt{P2mr.lean}\\
-Case split of Theorem~\ref{thm:uf-ho} (hash-only mode) & \lean{HashOnly.forgery\_reduces} & \texttt{HashOnly.lean}\\
-Accepted fast witness $\Rightarrow$ signature under a committed anchor & \lean{fast\_binding} & \texttt{Scheme.lean}\\
-Accepted fallback witness $\Rightarrow$ proof for $(s_i,y_i)$ bound to $(D_i,m)$ & \lean{fb\_binding} & \texttt{Scheme.lean}\\
-Wallet forgery $\Rightarrow$ fresh anchor signature or fresh proof & \lean{forgery\_reduces} & \texttt{Scheme.lean}\\
-$N+1$ addresses over $N$ anchors share one (pigeonhole) & \lean{shared\_anchor} & \texttt{Budget.lean}\\
-Projection identity for a fixed assignment (see text) & \lean{real\_factors}, \lean{ideal\_factors}, \lean{splitBij} & \texttt{Unlink.lean}\\
-Byte counts (548, 679, 4395, 69, 753, 423, 497, 5886, proof-size fit) & \lean{fast\_k8}, \lean{proof\_fit}, \dots & \texttt{Sizes.lean}\\
-\bottomrule\end{tabular}}
-\caption{Machine-checked statements.}\label{tab:lean}
-\end{table}
-
-\paragraph{What Lean checks.} The case split of Theorem~\ref{thm:uf}. The hypothesis
-\lean{Prims.Binds} says that no other input hashes to the destination, the fallback leaf, or a
-digest of the option tree of the target address. One side of every equation is an honest value, so
-it is the complement of \textsf{Bad}, a second-preimage condition, not global injectivity. Under
-it, and given distinct destinations, an accepted witness on a fresh (index, message) pair contains
-a fresh anchor signature or a fresh proof. The Lean node hash carries a height tag and no index,
-which is why \textsf{Bad} counts $2K-1$ digests per address.
-\paragraph{What Lean does not check.} Any probability: the bounds on $E_C$ and \textsf{Bad}, the
-hybrids H1--H4, Lemma~\ref{lem:pos}, and Section~\ref{sec:lower}. Nor the assumptions, the step
-from a fresh proof to a break of $\F$, or that the Python and C code implement the model.
-\texttt{Unlink.lean} is small: for a \emph{fixed}, injective assignment of anchors it shows that the
-real and ideal transcripts are the same function of distinct table coordinates and that selecting
-distinct coordinates is a product projection up to a bijection. It assumes the transcript form and
-does not model adaptive queries; the induction in the proof of Theorem~\ref{thm:unl} is on paper.
-
-\section{Evaluation}\label{sec:eval}
-
-\paragraph{Prototype.} Python for the hash path, a C circuit from an earlier prototype, on libtalos\_voleith
-(commit \texttt{f5cd17b}) for the proof. The anchor signature is the draft's stateful signature,
-made and checked with its reference code~\cite{shrincs}.
-
-\begin{table}[h]\centering\small
-\resizebox{\textwidth}{!}{\begin{tabular}{@{}lrrrl@{}}\toprule
- & View key & Normal spend & Fallback & Unlinkable spends\\\midrule
-Plain SHRINCS & none & 596 & 5{,}825 & n/a\\
-NAEST (FAEST-128f, estimate) & 32 + seed & 7{,}210 & same & index space\\
-Proof per spend (this relation, plus a SHRINCS key) & 49 & 5{,}166 & same & index space\\
-All-$N$ commitment, $N=1024$ & 32{,}800 & 1{,}062 & 6{,}178 & 1{,}024\\
-\textbf{This work}, $K=8$ & $49+16N$ & \textbf{679} & \textbf{4{,}395} & at most $N$ addresses fast, then fallback\\
-\bottomrule\end{tabular}}
-\caption{Witness bytes, excluding transaction framing. ``Normal spend'' is the first spend of an
-address. At depth three, the fee bumps add 16, 16 and 0 bytes successively. Rows 3 and 4 are earlier prototypes from the same line of work.}
-\end{table}
-
-\paragraph{Pool utilisation.} With $K$ uniform picks and no knowledge of future spends, the fraction
-$u$ of used anchors follows $du/d\alpha = 1-u^K$ in the load $\alpha$ (spends per anchor). Simulation
-at $N=1024$, $K=8$ gives cumulative fallback rates of 0.044\%, 1.689\% and 3.976\%
-at loads $\alpha=0.5,0.8,0.9$ respectively. At load 0.8 the mean native witness size
-for first spends without planning is about $679+0.01689(4395-679)\approx742$ bytes.
-
-\paragraph{Bitcoin weight.} Witness bytes cost one weight unit each. For a one-input transaction the
-input costs about 57.5 vB with a Taproot key spend, 191 vB with plain SHRINCS, 212 vB with the fast
-path and 1{,}141 vB with the fallback (\texttt{examples/02\_spend\_and\_fee\_bump.py}).
-
-\paragraph{Anchor parameters.} An anchor signs for one address, so its one-time signature can trade
-verifier work for bytes. WOTS+C cuts a 128-bit digest into digits of $\log_2 w$ bits, one
-16-byte chain value per digit, and fixes the digit sum, so there are no checksum chains. SHRINCS
-uses $w=16$. The prototype also has $w=256$:
-
-\begin{center}\begin{tabular}{@{}lrr@{}}\toprule
- & $w=16$ & $w=256$\\\midrule
-Chains, target sum & 32, 240 & 16, 2{,}040\\
-Signature, first leaf & 548 & 292\\
-Normal spend, native & 679 & 423\\
-Normal spend, P2MR (serialized) & 753 & 497\\
-Chain calls to verify & 240 & 2{,}040\\
-Expected grinding trials to sign & 65.7 & 748.0\\\bottomrule
-\end{tabular}\end{center}
-
-Sizes and chain calls are measured; the trial counts are exact counts of digit vectors with the
-target sum (300 signatures averaged 735). Verification hashes 8.5 times as much. If a chain step
-is one SHA-256 compression, at the 118~ns we measured for a short input on a laptop, one $w=256$
-spend costs about 0.24~ms of chain hashing and a block of one million vbytes filled with such
-P2MR inputs (about 6{,}050) about 1.5~s on one core. That is an estimate under that assumption; the
-prototype uses two compressions per step. The two sets use separate hash domains. The native
-verifier reads the set from the first signature byte; on P2MR the option leaf's CHECKSIGMUX flag
-selects it, a second placeholder flag for $w=256$. Theorem~\ref{thm:uf} holds for either set with
-$\Adv^{\mathrm{sig}}$ of that set; we did no parameter-specific analysis of $w=256$. It is a
-different signature scheme, not a SHRINCS parameter set: the draft fixes 4-bit digits and reads the
-first signature byte as a leaf height, so no SHRINCS verifier accepts it. On-chain use needs its own
-consensus rules, such as a separately activated CHECKSIGMUX scheme flag~\cite{checksigmux}, as the
-proof fallback does. The draft names this lever and
-declines it, to keep worst-case verification cost per signature byte near that of its stateless
-part; here that cost is 0.44 chain calls per byte at $w=16$ and 7.0 at $w=256$. Larger $w$ continues the trade:
-$w=1024$ gives 13 chains and a 375-byte spend at 7{,}034 chain calls (computed, not built).
-
-\paragraph{Time.} Fallback prove and verify take 50 to 80 ms each through Python on an Apple laptop.
-Building a pool of 64 depth-3 anchors takes under a second in Python.
-
-\section{A P2MR encoding}\label{sec:p2mr}
-
-The destination of Section~\ref{sec:scheme} is a Merkle root over $K$ option leaves and one fallback
-leaf. That is the shape of a P2MR output (BIP360~\cite{bip360}): witness version 2, and the program
-is the root of a script tree with no internal key. The prototype has this encoding
-(\texttt{hdshrincs/p2mr.py}). Key leaves follow CHECKSIGMUX~\cite{checksigmux}: leaf version
-\texttt{0xc2}, where \texttt{OP\_CHECKSIG} takes a public key prefixed by a scheme flag. CHECKSIGMUX
-assigns no flags yet, so the SHRINCS flag $\phi$ is a placeholder. The proof leaf needs an opcode that
-does not exist.
-
-\paragraph{Leaves.} An option leaf is the script
-$\langle b_{i,j}\rangle\ \texttt{OP\_DROP}\ \langle \phi \,\|\, \mathit{pkseed}_a \,\|\, 0^{16} \,\|\, T_a\rangle\ \texttt{OP\_CHECKSIG}$,
-69 bytes, leaf version \texttt{0xc2}. The 48 bytes after the flag have the layout of a SHRINCS public key. The anchor root sits in the
-stateful-root slot. The stateless-root slot is the constant $0^{16}$. The SHRINCS draft describes
-disabling only the stateful part this way; a zero stateless root is our extension. The draft's
-verifier accepts it, but the draft's key generation never outputs it, and its security rests on
-Assumption~\ref{as:slot}. The blind is pushed and dropped: it is in the leaf hash and used for nothing
-else. Remark~\ref{rem:slot} gives the reason it is not in a root slot. The check is then a plain
-SHRINCS signature check with no knowledge of this scheme. The fallback leaf is
-$\langle x_i \| y_i\rangle\ \texttt{OP\_CHECKHDPROOF}$, 34 bytes, with
-$x_i=\PRF(C,\texttt{p2mr-x},i)$ and $y_i=\F(x_i,R)$. The option leaves form a balanced subtree and
-the fallback leaf is its sibling. Leaf and branch hashes are those of BIP341, 32 bytes, with sorted
-children. A key-leaf signature is the SHRINCS signature of the BIP342 signature message, with the
-flag as \texttt{key\_version}, followed by a \texttt{hash\_type} byte; it commits to the leaf hash
-and, with \texttt{SIGHASH\_ALL}, to the whole spending transaction.
-
-\paragraph{Sizes.} The witness stack is the signature or proof, the leaf script and the control
-block. Measured, serialized with length prefixes:
-
-\begin{center}\begin{tabular}{@{}lrr@{}}\toprule
- & Native & P2MR\\\midrule
-Fast, $K=8$, first signature & 683 & 753\\
-Fast, after one fee bump & 699 & 769\\
-Fallback & 4{,}399 & 4{,}419\\\bottomrule
-\end{tabular}\end{center}
-
-The fast path costs 70 bytes more: 64 because the four siblings are 32 bytes and not 16, 2 for
-length prefixes, 2 for the opcodes that push and drop the blind, 1 for the scheme flag and 1 for
-\texttt{hash\_type}. Per input that is 229.25 vB against 211.75.
-
-\paragraph{What carries over.} Tree binding for this form is mechanised
-(\lean{script\_binding}, \texttt{P2mr.lean}): for an unbalanced tree with sorted branches, a script
-whose path reaches the honest root is an honest leaf, under second-preimage hypotheses on honest
-values and leaf/branch domain separation. Theorems~\ref{thm:uf} and~\ref{thm:unl} are not restated
-for this encoding. We expect the same proofs to go through: the option leaf still hides behind a
-128-bit blind, an observer of a fast spend still sees one anchor seed, one root and sibling hashes,
-and sorted branches reveal less than the native format, which sends the leaf position. Hashes are
-32 bytes here, so the $4K\,q_H/2^{128}$ term of Theorem~\ref{thm:uf} would improve. This paragraph
-is an expectation, not a proof.
-
-\paragraph{Hash-only fallback.} The fallback leaf can be a SHRINCS key too; the prototype has
-this variant in \texttt{hashonly.py}. The wallet holds $M$ stateless keys with roots $S_1,\dots,S_M$ in
-the view key. Address $i$ uses key $m_i=\PRF(C,\texttt{slpick},i) \bmod M$ and its fallback leaf is
-\[\langle b'_i\rangle\ \texttt{OP\_DROP}\ \langle \phi \,\|\, \mathit{pkseed}'_{m_i} \,\|\, S_{m_i} \,\|\, 0^{16}\rangle\ \ \texttt{OP\_CHECKSIG},\]
-69 bytes, the mirror image of an option leaf: the stateful-root slot is the constant $0^{16}$, so the
-stateful part is disabled, and a per-address blind $b'_i$ is pushed and dropped, which hides the
-leaf. Remark~\ref{rem:slot} gives the reason the blind is not in the slot. The SHRINCS check accepts either kind of signature for the key in
-the leaf, as the draft's verifier does, so no opcode is needed and neither is the proof,
-AES or relation~\eqref{eq:rel}. A fallback spend is a 5{,}777-byte stateless signature and a
-5{,}886-byte witness, against 4{,}419 with the proof. The view key is $37+16(N+M)$ bytes. The
-prototype makes and checks the stateless signature with the draft's reference code ($k=10$,
-$a=13$, $d=5$, $h'=9$).
-
-A fallback spend reveals $\mathit{pkseed}'_{m_i}$ and $S_{m_i}$. Two fallback spends therefore link
-exactly when they use the same key, and $F$ fallback spends give $F(F-1)/(2M)$ linked pairs in
-expectation: all of them for $M=1$, which is the shared backup key of~\cite{pqhd}, and 0.04 for
-$F=10$, $M=1024$. A fallback spend shares nothing with a fast spend, because the stateless keys and
-their seeds are derived separately from the anchors. Section~\ref{sec:ho} states and proves unforgeability and unlinkability for this mode.
-
-\paragraph{What consensus would need.} (i) A SHRINCS signature check, such as a CHECKSIGMUX scheme
-flag. Any post-quantum soft fork on P2MR needs one of this kind. CHECKSIGMUX also lifts the stack
-element limit to 6{,}000 bytes in its leaves. (ii) Nothing else for the hash-only fallback; an opcode
-for the proof, with a stack element limit above 520 bytes in its leaf, only if the unlinkable
-fallback is wanted. A Schnorr leaf can sit beside the fallback leaf for cheap spends
-before a quantum adversary exists, at no cost to the option path.
-
 \section{Security of the hash-only mode}\label{sec:ho}
 
-This section restates both theorems for the hash-only P2MR mode of Section~\ref{sec:p2mr}. The
-proof system and $\F$ are not used, so Assumptions~\ref{as:zk}--\ref{as:hprf} are not needed.
-
-\paragraph{Message freshness.}
-In Definition~\ref{def:uf}, the message $m$ for a hash-only P2MR spend is the byte string
-$\mathsf{SigMsg}(\mathtt{hash\_type},1)$ of BIP341, including the hash type.
-The signed digest $\mathsf{S}(\ell,m)$ also commits to the leaf hash $\ell$ and the scheme flag.
-For a fixed address index $i$, changing only the transaction outputs under
-\texttt{SIGHASH\_NONE} leaves $m$ unchanged. A signature that still verifies after this change
-therefore covers the same pair $(i,m)$ and does not win the game.
+These results cover the hash-only P2MR wallet of Section~\ref{sec:p2mr}.
+The additional assumptions in Appendix~\ref{sec:scheme} apply only to the proof experiment.
+The mathematical model numbers keys from one. The implementation uses zero-based indices.
 
 \paragraph{The scheme.} Three tagged 32-byte hashes: $\mathsf{L}(s)$ for a leaf script,
 $\mathsf{B}(x,y)$ for a branch, which sorts its two inputs before hashing, and $\mathsf{S}(\ell,m)$
@@ -729,6 +364,14 @@ the path with $\mathsf{B}$ and compares the result with $D$, sets $\mu=\mathsf{S
 and then accepts iff $\mathsf{SLVerify}(p,u,\,t\|\mu,\,\sigma)=1$ when $\sigma$ is a stateless
 signature, and iff $\Root(p,\mu,\sigma)=t$ otherwise. The verifier does not know which leaves are
 options and does not look at the blind.
+
+\paragraph{Message freshness.}
+In Definition~\ref{def:uf}, the message $m$ for a hash-only P2MR spend is the byte string
+$\mathsf{SigMsg}(\mathtt{hash\_type},1)$ of BIP341, including the hash type.
+The signed digest $\mathsf{S}(\ell,m)$ also commits to the leaf hash $\ell$ and the scheme flag.
+For a fixed address index $i$, changing only the transaction outputs under
+\texttt{SIGHASH\_NONE} leaves $m$ unchanged. A signature that still verifies after this change
+therefore covers the same pair $(i,m)$ and does not win the game.
 
 \begin{assumption}[Stateless signature]\label{as:sl} Keys are generated as in the scheme: $C$ is
 uniform, $p'_k=\PRF(C,\texttt{slseed},k)$, and the $M$ stateless secrets are independent and
@@ -764,7 +407,7 @@ after a match, vary the signature randomiser until the message hash selects a le
 half. With $\lambda$ leaves under one seed the work is about $2^{128}/\lambda$ hashes: on average
 $\lambda$ is $I/M$ for a stateless seed and $IK/N$ for an anchor seed, so 26 bits are lost for
 $I=2^{32}$, $M=64$, and about 10 bits for $2^{16}$ funded addresses. With the constant there is one
-target per seed. The prototype uses the constant. The proof mode of Section~\ref{sec:p2mr} uses
+target per seed. The prototype uses the constant. The proof experiment of Appendix~\ref{sec:proofs} uses
 the same option leaves.
 \end{remark}
 
@@ -1110,13 +753,53 @@ $(I(K+1))^2/2^{257}$ and the $n^2/2^{128}$ term to $n^2/2^{256}$, for 16 more by
 prototype uses 16 bytes.
 \end{remark}
 
+\section{Lean formalization}\label{sec:lean}
+
+The directory \texttt{lean/} is a Lean~4 project (toolchain v4.14.0) with no dependencies. It
+contains no \texttt{sorry}. Table~\ref{tab:lean} maps statements to theorems.
+
+\begin{table}[h]\centering\small
+\resizebox{\textwidth}{!}{\begin{tabular}{@{}lll@{}}\toprule
+Statement & Lean theorem & File\\\midrule
+A tagged Merkle path opens only the honest leaf & \lean{path\_binding} & \texttt{Merkle.lean}\\
+The same for a P2MR script tree with sorted branches & \lean{script\_binding} & \texttt{P2mr.lean}\\
+Case split of Theorem~\ref{thm:uf-ho} (hash-only mode) & \lean{HashOnly.forgery\_reduces} & \texttt{HashOnly.lean}\\
+Fixed choice has equally many orders per position & \lean{Position.revealed\_position} & \texttt{Position.lean}\\
+Ordered batch openings bind to their inputs & \lean{Batch.batch\_binding} & \texttt{Batch.lean}\\
+P2MR proof leaf, three verifier cases & \lean{ProofLeaf.forgery\_reduces} & \texttt{ProofLeaf.lean}\\
+Accepted fast witness $\Rightarrow$ signature under a committed anchor & \lean{fast\_binding} & \texttt{Scheme.lean}\\
+Accepted fallback witness $\Rightarrow$ proof for $(s_i,y_i)$ bound to $(D_i,m)$ & \lean{fb\_binding} & \texttt{Scheme.lean}\\
+Wallet forgery $\Rightarrow$ fresh anchor signature or fresh proof & \lean{forgery\_reduces} & \texttt{Scheme.lean}\\
+$N+1$ addresses over $N$ anchors share one (pigeonhole) & \lean{shared\_anchor} & \texttt{Budget.lean}\\
+Projection identity for a fixed assignment (see text) & \lean{real\_factors}, \lean{ideal\_factors}, \lean{splitBij} & \texttt{Unlink.lean}\\
+Byte counts (548, 679, 4395, 69, 753, 423, 497, 5886, proof-size fit) & \lean{fast\_k8}, \lean{proof\_fit}, \dots & \texttt{Sizes.lean}\\
+\bottomrule\end{tabular}}
+\caption{Machine-checked statements.}\label{tab:lean}
+\end{table}
+
+\paragraph{What Lean checks.} For Theorem~\ref{thm:uf-ho}, the formal verifier splits an
+accepted witness into four cases by script and signature type. Two cases need a fresh
+signature and two reach the disabled-slot assumption. For the native experiment,
+Lean checks the case split of Theorem~\ref{thm:uf}. The hypothesis
+\lean{Prims.Binds} says that no other input hashes to the destination, the fallback leaf, or a
+digest of the option tree of the target address. One side of every equation is an honest value, so
+it is the complement of \textsf{Bad}, a second-preimage condition, not global injectivity. Under
+it, and given distinct destinations, an accepted witness on a fresh (index, message) pair contains
+a fresh anchor signature or a fresh proof. The Lean node hash carries a height tag and no index,
+which is why \textsf{Bad} counts $2K-1$ digests per address.
+\paragraph{What Lean does not check.} Any probability: the bounds on $E_C$ and \textsf{Bad}, the
+hybrids H1--H4, the joint conditioning in Lemma~\ref{lem:pos}, and Section~\ref{sec:lower}. Nor the assumptions, the step
+from a fresh proof to a break of $\F$, or that the Python and C code implement the model.
+\texttt{Unlink.lean} is small: for a \emph{fixed}, injective assignment of anchors it shows that the
+real and ideal transcripts are the same function of distinct table coordinates and that selecting
+distinct coordinates is a product projection up to a bijection. It assumes the transcript form and
+does not model adaptive queries; the induction in the proof of Theorem~\ref{thm:unl} is on paper.
+
 \section{Limitations and open problems}\label{sec:limits}
 \begin{itemize}[nosep]
-\item \textbf{Fallback assumptions.} A break of the proof system, or of Assumptions~\ref{as:ow} or
-\ref{as:spr}, lets anyone spend any destination, used or not. The hash-only variant in Section~\ref{sec:ho} uses a pool of stateless keys.
-Fallback spends that reveal the same key are linkable even before the pool of anchors is exhausted.
-\item \textbf{Assumption~\ref{as:hprf}} needs cryptanalytic attention or the standard-direction
-relation at about 616 more proof bytes.
+\item \textbf{Fallback privacy.} A shared stateless key links fallback spends even before
+the anchor pool fills. The proof experiment in Appendix~\ref{sec:scheme} trades this leakage
+for additional assumptions and a separate verifier.
 \item \textbf{Hash-only mode.} Theorems~\ref{thm:uf-ho} and~\ref{thm:unl-ho} are paper proofs with
 a Lean case split and several rounds of model review (Section~\ref{sec:method}). Unlinkability holds up to the
 stateless key by design. The signed-message hash is 32 bytes, so the collision term is at the 128-bit level.
@@ -1127,10 +810,6 @@ its concrete security were not analysed here beyond the counts in Section~\ref{s
 draft's, keyed with $\mathit{pkseed}$ and the root, so the fast witness carries the root. The
 $w=256$ lab construction keys it with $\mathit{pkseed}$ only, because its verifier recomputes the
 root. SHRINCS's own proof is in progress.
-\item \textbf{Cheating prover.} A test tries every single-byte change of the witness and of the
-public $y$ against the circuit's constraints, and none survives. That checks the constraint system.
-The tests still never exercise the proof verifier against a prover that skips its own consistency
-check.
 \item \textbf{State.} Durable anchor state is required before signing. The prototype writes an
 authenticated record before each signature (\texttt{state.py}); a plain file does not resist
 rollback, and the hook for a monotonic counter has no hardware behind it. A leaked anchor secret plus
@@ -1146,6 +825,8 @@ spend.
 \item \textbf{Lower bound.} Section~\ref{sec:lower} is a heuristic, not a theorem.
 \item \textbf{Restore.} The prototype disables the fast path after a restore from seed. It does not
 implement the new pool.
+\item \textbf{Disabled slots.} Acceptance by the reference verifier leaves open whether
+the draft will support component-only key generation and a zero stateless root.
 \item \textbf{Consensus.} The native format needs a new output type with two verifiers. The P2MR
 variants need a CHECKSIGMUX scheme flag for SHRINCS, which is not yet assigned. Only the proof
 leaf needs a second opcode, which does not exist, and a way past the 520-byte stack element limit.
@@ -1154,7 +835,400 @@ establish script binding and leave both wallet theorems open.
 \item \textbf{View key leak.} As with BIP32, the holder of $\V$ sees the whole account.
 \end{itemize}
 
-\section{Method}\label{sec:method}
+\section{Conclusion}
+The signer can defer assigning scarce stateful keys until a spend. This helps most when
+the signer stays offline and relatively few issued addresses spend. Independent keys have
+lower first-spend costs and avoid competition for anchors. The choice depends on signer
+availability, the expected number of active addresses and the privacy cost of sharing
+fallback keys.
+
+\appendix
+\section{Experiment with a proof fallback}\label{sec:scheme}
+
+This alternative uses a native destination and a hidden fallback authority.
+Its address format, sizes and additional assumptions are separate from the
+hash-only P2MR wallet. Write $E$ for AES-128 and $\F(k,v)=E_k(v)\oplus v$.
+
+Parameters: pool size $N$, choices per address $K$ (a power of two), anchor depth $d$, public
+constant $c$.
+
+\paragraph{Keys.} The signer holds a chain code $C$ (32 bytes), an authority $a$ (16 bytes) and an
+anchor master key, from which it derives one secret per anchor. The three are independent and
+uniform. This matters: $C$ is given to the view-key holder, so nothing secret may be computed from
+it. The prototype derives the three from one seed with HMAC under distinct labels, which we treat
+as independent sampling. Anchor $t\in[N]$ has
+$\mathit{pkseed}_t=\PRF(C,\texttt{pkseed},t)$ and root $T_t$. The fallback root is $R=\F(c,a)$.
+\[
+  \V = (K,\; C,\; R,\; T_0,\dots,T_{N-1}), \qquad |\V| = 49+16N \text{ bytes}.
+\]
+
+\paragraph{Address $i$.} Computed from $\V$ alone:
+\begin{align*}
+ s_i &= \PRF(C,\texttt{salt},i) &
+ (t_{i,0},\dots,t_{i,K-1}) &= \text{$K$ distinct indices from } \PRF(C,\texttt{pick},i,\cdot)\\
+ b_{i,j} &= \PRF(C,\texttt{blind},i,j) &
+ \ell_{i,j} &= \Hs(\texttt{opt},\, s_i,\, j,\, \mathit{pkseed}_{t_{i,j}},\, T_{t_{i,j}},\, b_{i,j})\\
+ y_i &= \F(s_i,R) &
+ f_i &= \Hs(\texttt{fb},\, s_i,\, y_i)\\
+ &&
+ D_i &= \Hd(\texttt{dest},\, s_i,\, \mathsf{MR}_{s_i}(\ell_{i,0},\dots,\ell_{i,K-1}),\, f_i)
+\end{align*}
+$\mathsf{MR}_s$ is a binary Merkle root whose node hash is
+$\Hs(\texttt{node}, s, \mathit{height}, \mathit{index}, \mathit{left}, \mathit{right})$.
+All 16-byte values are truncations. $D_i$ is the 32-byte destination that goes on chain.
+
+\paragraph{Fast spend.} The signer picks an anchor $t=t_{i,j}$ that no other address has used
+(Section~\ref{sec:alloc}), signs $M=D_i\,\|\,m$ with its next unused leaf, and outputs
+\[
+  w = (\,j,\ \log_2 K,\ s_i,\ \mathit{pkseed}_t,\ b_{i,j},\ T_t,\ \sigma,\ \text{siblings},\ f_i\,).
+\]
+With the sent root $T'$, the verifier computes the leaf
+$\Hs(\texttt{opt},s,j,\mathit{pkseed}_t,T',b)$, folds the siblings using the bits of $j$, and accepts
+iff $\Hd(\texttt{dest},s,\cdot,f)=D$ and $\Root(\mathit{pkseed}_t, D\|m,\sigma)=T'$. The root is sent
+because the draft's message hash takes it as an input. An address keeps its anchor for later
+signatures (fee bumps). The final two leaves have equally long paths.
+
+\paragraph{Fallback spend.} The signer outputs
+$w=(s_i,\ y_i,\ \mathsf{MR}_{s_i}(\ldots),\ \pi)$ where $\pi$ is a non-interactive proof of
+knowledge of $a$ for the statement $(s_i,y_i)$ of the relation
+\begin{equation}\label{eq:rel}
+  \mathcal{R} = \{\,((x,y),\,a) \;:\; y = \F(x,\F(c,a))\,\},
+\end{equation}
+with $D_i\|m$ absorbed into the Fiat--Shamir transcript. The verifier checks the opening against $D$
+and then $\pi$. No signing state is used. The prototype instantiates $\pi$ with VOLE-in-the-Head
+(FAEST v3, EM-128s parameters) over AES with a public key schedule, as in NAEST~\cite{naest} but with
+the key and input roles chosen to keep the key schedule out of the witness. The salt doubles as the
+public AES key of the outer block, so the opening is the salt, $y_i$ and the option root.
+
+\paragraph{The circuit.} FAEST v3 checks an AES call by committing the state after rounds 2, 4, 6
+and 8 and matching one round forward against one round backward between committed points, at degree
+7. The inner call also commits its last state, because $R$ is secret. The outer call does not: its
+ciphertext is $y_i\oplus R$, affine in a public value and in committed wires. The witness is
+$96+64n$ bytes for $n$ outer calls and the proof is $3642+704n$ bytes. The 48-byte header of the
+proof library is a function of the circuit and parameters; the verifier rebuilds it and it is not
+sent.
+
+\paragraph{Shared proof.} One proof can cover the statements $(s_j,y_j)$ of $n$ addresses of one
+wallet, with all $n$ destinations and the message in the transcript. The $n$ inputs then cost
+$49n+3642+704n$ bytes in total: 6{,}654 for four inputs and 15{,}690 for sixteen, against 4{,}395
+each. The inputs are linked to each other, which spending them in one transaction already does.
+This matters after a restore, when every spend is a fallback spend. Where the shared proof sits in
+a transaction is a consensus design question we leave open; the theorems below cover $n=1$.
+
+\paragraph{Sizes.} Fast: $3 + 64 + (532+16\min(q+1,d)) + 16(\log_2K+1)$ bytes while
+$\min(q+1,d)\le 8$, where the leaf index is one byte; 679 for $K=8$, $q=0$.
+Fallback: $49 + 4346 = 4395$ bytes. Both are measured (Section~\ref{sec:eval}).
+
+\subsection{Additional assumptions for the proof experiment}
+\begin{assumption}[Proof system]\label{as:zk} The proof system for $\mathcal{R}$ has an efficient
+simulator, defined on every statement, that answers adaptive queries; real and simulated proofs of
+true statements are indistinguishable with advantage $\Adv^{\mathrm{zk}}$ per proof. It is
+simulation-extractable: from an accepting proof for a (statement, context) pair that the simulator
+did not answer, a witness can be extracted except with probability $\Adv^{\mathrm{se}}$.
+\end{assumption}
+\begin{assumption}[$\F$ is one-way under the fixed key]\label{as:ow} Given $R=\F(c,a)$ for uniform
+$a$, finding $a'$ with $\F(c,a')=R$ has advantage $\Adv^{\mathrm{ow}}$.
+\end{assumption}
+\begin{assumption}[$\F$ is second-preimage resistant in its input]\label{as:spr} Sample uniform $a$
+and $C$ and give both to the solver. It is hard to output $(i,a')$ with $\F(c,a')\ne\F(c,a)$ and
+$\F(s_i,\F(c,a'))=\F(s_i,\F(c,a))$, where $s_i=\PRF(C,\texttt{salt},i)$. Advantage
+$\Adv^{\mathrm{spr}}$.
+\end{assumption}
+\begin{assumption}[Hidden-input pseudorandomness]\label{as:hprf} For uniform secret $a$ and distinct
+public uniform $x_1,\dots,x_q$, the values $\F(x_k,\F(c,a))$ are indistinguishable from uniform.
+Advantage $\Adv^{\mathrm{hprf}}(q)$.
+\end{assumption}
+
+\begin{remark}\label{rem:f}
+Assumption~\ref{as:sig} is stated with seeds derived from the public $C$ because the view-key holder
+knows $C$. It follows from the usual statement with uniform seeds if $\PRF(C,\cdot)$ is modelled as
+a random oracle. Assumptions~\ref{as:ow}--\ref{as:hprf} hold in the ideal cipher model with advantage
+about $q/2^{128}$. Assumption~\ref{as:ow} is the one-wayness FAEST-EM relies on, with one
+difference: the public key $c$ is the same for all wallets, so an adversary who holds $u$ view keys
+tests one guess against $u$ targets. Assumption~\ref{as:hprf} is not a standard assumption on AES:
+the secret is the \emph{plaintext} and the varying public value is the \emph{key}. NAEST uses the
+standard direction ($y=E_{R}(x)$) at the cost of 448 more witness bits per AES call, about 616
+proof bytes.
+\end{remark}
+
+\section{Native proof results}\label{sec:proofs}
+
+Both theorems are for one wallet and a classical adversary. Section~\ref{sec:qrom} treats a
+quantum adversary for the hash-only mode. $I$ is the size of the index space
+($2^{32}$ in the prototype) and $q_{fb}$ the number of fallback queries.
+
+\begin{theorem}[W-UF]\label{thm:uf}
+Under Assumptions~\ref{as:ro}--\ref{as:sig} and~\ref{as:zk}--\ref{as:spr}, for every adversary $\mathcal{A}$ there are
+adversaries with similar running time such that
+\[
+ \Adv^{\mathrm{w\text{-}uf}}(\mathcal{A}) \;\le\;
+ \Adv^{\mathrm{sig}} + q_{fb}\Adv^{\mathrm{zk}} + \Adv^{\mathrm{se}} + \Adv^{\mathrm{ow}} + \Adv^{\mathrm{spr}}
+ + \Adv^{\mathrm{prf}}_{2I} + \frac{4K\,q_H}{2^{128}} + \frac{I\,q_H + I^3}{2^{256}} .
+\]
+\end{theorem}
+
+\begin{proof}
+\emph{Key event.} Let $E_C$ be the event, over the choice of $C$, that three indices share a salt
+or that two indices share both the salt and the blind $b_{\cdot,0}$. A distinguisher with $2I$
+oracle evaluations and no key can test $E_C$, so
+$\Pr[E_C]\le\Adv^{\mathrm{prf}}_{2I}+I^3/2^{256}$. Assume $\lnot E_C$: at most $\mu=2$ addresses
+share a salt.
+
+\emph{Hash event.} Call \textsf{Bad} the event that some oracle query, by the adversary or by the
+game, on an input that is not the honest input of the value it returns,
+\begin{enumerate}[nosep,label=(B\arabic*)]
+\item is a destination query and returns an honest destination $D_i$; or
+\item is an option-leaf or node query with salt $s$ and returns a leaf or node digest of the option
+tree of an address with salt $s$; or
+\item is a fallback-leaf query with salt $s$ and returns $f_i$ of an address with salt $s$.
+\end{enumerate}
+A destination query has $I$ targets. A 16-byte query has at most $\mu(2K-1)<4K$ targets: the $K$
+leaves and $K-1$ nodes of at most two trees. Each (query, target) pair collides with probability
+$2^{-128}$ or $2^{-256}$, whichever value is defined last, so
+$\Pr[\textsf{Bad}]\le 4Kq_H/2^{128}+Iq_H/2^{256}$.
+
+\emph{Distinct destinations.} Outside $E_C$ and \textsf{Bad}, $D_i\ne D_{i'}$ for $i\ne i'$. If the
+salts differ, the destination inputs differ. If they agree, the blinds $b_{i,0},b_{i',0}$ differ,
+so the leftmost leaf inputs differ, so by (B2) the leaf digests and then every digest up to the
+roots differ. Either way equal destinations would be (B1).
+
+\emph{Case split.} Outside \textsf{Bad}, the hashes \emph{bind} address $i^\ast$: this is the
+hypothesis \lean{Prims.Binds} of the Lean development (Section~\ref{sec:lean}), up to one step.
+\lean{Prims.Binds} quantifies over all inputs and \textsf{Bad} only over queried ones. The digest
+types are abstract in Lean, so apply the theorem to $H'$, which agrees with the oracle on every
+queried input and sends each unqueried input to a fresh symbol of its own. The verification of
+$w^\ast$ and the derivation of address $i^\ast$ evaluate only queried inputs, so they are unchanged
+under $H'$, and $H'$ satisfies \lean{Prims.Binds} for $i^\ast$ exactly when \textsf{Bad} did not
+occur. The theorem \lean{forgery\_reduces} then gives: either
+\begin{enumerate}[nosep,label=(\alph*)]
+\item $w^\ast$ contains $\sigma^\ast$ with
+$\Root(\mathit{pkseed}_t, D_{i^\ast}\|m^\ast,\sigma^\ast)=T_t$ for an anchor $t$ committed in
+address $i^\ast$; or
+\item $w^\ast$ contains $\pi^\ast$ accepted for the statement $(s_{i^\ast},y_{i^\ast})$ and context
+$D_{i^\ast}\|m^\ast$;
+\end{enumerate}
+and in both cases no honest signature or proof was issued on $D_{i^\ast}\|m^\ast$, because the
+signer only signs $D_i\|m$ for recorded $(i,m)$ and destinations are distinct.
+
+\emph{Case (a).} A reduction receives $C$, the roots $T_t$ and a signing oracle from the game of
+Assumption~\ref{as:sig}. It chooses $a$ itself, answers fast queries with the oracle and fallback
+queries with real proofs, and outputs $(t, D_{i^\ast}\|m^\ast, \sigma^\ast)$.
+
+\emph{Case (b).} Replace the honest proofs by simulated ones ($q_{fb}\Adv^{\mathrm{zk}}$). Extract
+$a'$ from $\pi^\ast$ ($\Adv^{\mathrm{se}}$); the pair (statement, context) is fresh. Then
+$y_{i^\ast}=\F(s_{i^\ast},\F(c,a'))$. If $\F(c,a')=R$, a reduction that received $R$ as a
+one-wayness challenge, chose $C$ and the anchors itself and simulated all proofs has inverted
+$\F(c,\cdot)$. Otherwise a reduction that received $(a,C)$ outputs $(i^\ast,a')$ and breaks
+Assumption~\ref{as:spr}.
+\end{proof}
+
+\begin{remark}[What the bound says]
+The per-address salt keeps the number of addresses and anchors out of the 16-byte hash term.
+The 32-byte destination term still depends on the index space size $I$.
+The factor $4K$ comes from the model
+used in Lean, where node hashes carry a height but no index; the prototype also hashes the node
+index, which would reduce $4K$ to a small constant. This native result covers one wallet and classical adversaries. Across $u$ wallets the fixed constant $c$ gives one-wayness $u$ targets
+(Remark~\ref{rem:f}).
+\end{remark}
+
+\begin{theorem}[W-UNL]\label{thm:unl}
+Let $q_a$ be the number of distinct indices the adversary queries. Under
+Assumptions~\ref{as:ro}, \ref{as:prf}, \ref{as:zk}, \ref{as:hprf} and Rule A,
+\begin{align*}
+ \Adv^{\mathrm{w\text{-}unl}}(\mathcal{A}) \;\le\;&
+ \underbrace{2\Adv^{\mathrm{prf}} + \Adv^{\mathrm{hprf}}(q_a)}_{\text{real game}}
+ + \underbrace{2q_a\Adv^{\mathrm{prf}} + q_a\Adv^{\mathrm{hprf}}(1)}_{\text{ideal game}}
+ + 2\Big(q_{fb}\Adv^{\mathrm{zk}} + \frac{2\,q_H + q_a^2}{2^{128}}\Big).
+\end{align*}
+The bound does not depend on the unforgeability of the anchor signature.
+\end{theorem}
+
+\begin{proof}
+Apply these hybrids to each game. The ideal game has $q_a$ independent wallets, which is where its
+factors $q_a$ come from.
+\begin{description}[nosep,leftmargin=1.5em]
+\item[H1.] Replace $\PRF(C,\cdot)$ and the PRF that derives anchor secrets by random functions. The
+adversary has neither key, and the keys are independent of each other and of $a$.
+\item[H2.] Replace every fallback proof by a simulated proof ($q_{fb}\Adv^{\mathrm{zk}}$). The
+authority $a$ is now used only through the values $y_i$.
+\item[H3.] Replace every $y_i=\F(s_i,R)$ by a uniform value, assigned once per index. The reduction
+to Assumption~\ref{as:hprf} runs the simulator on the challenge values, true statements or not. The
+salts $s_i$ are public (a fast spend reveals them), uniform after H1, and distinct except with
+probability $q_a^2/2^{129}$, as Assumption~\ref{as:hprf} requires.
+\item[H4.] Sample every option-leaf digest and every fallback-leaf digest uniformly when its address
+is first derived, and program the oracle when the leaf is opened. Until then the leaf's input
+contains a uniform 128-bit value the adversary has not seen (the blind, or $y_i$, which is uniform after H3). With distinct
+salts (probability of a repeat $q_a^2/2^{129}$) one query names one leaf, so the adversary notices
+with probability at most $2q_H/2^{128}$. Sibling digests are computed from these leaf digests as
+before.
+\end{description}
+After H4 the two games answer each query by the same rule, by induction over the queries.
+$\mathsf{Addr}(i)$ returns the hash of fresh per-address uniform values. A fallback spend shows
+per-address uniform values and a simulated proof. Refusals have the same law in both games, because
+the scheduler and the real wallet run Rule A on identically distributed pick sets. The first fast
+spend of address $i$ shows per-address values, a uniform position (Lemma~\ref{lem:pos}) and a
+signature under an anchor whose randomness appears in no earlier answer: in the ideal game because
+it belongs to $W_i$, in the real game because Rule A assigns an anchor to one address and, after
+H4, unopened leaves do not depend on anchors. Later fast spends of $i$ continue that anchor's
+signing state in both games. Hence the transcripts are identically distributed.
+\end{proof}
+
+\subsection{Limits of the experiment}
+\begin{itemize}[nosep]
+\item The fallback depends on the proof system and Assumptions~\ref{as:ow} and~\ref{as:spr}.
+\item \textbf{Assumption~\ref{as:hprf}} needs cryptanalytic attention or the standard-direction
+relation at about 616 more proof bytes.
+\item \textbf{Cheating prover.} A test tries every single-byte change of the witness and of the
+public $y$ against the circuit's constraints, and none survives. That checks the constraint system.
+The tests still never exercise the proof verifier against a prover that skips its own consistency
+check.
+\end{itemize}
+
+\subsection{P2MR with a proof leaf}
+Replace the stateless script in Section~\ref{sec:p2mr} by a proof script.
+The extra opcode is hypothetical. The fallback leaf is
+$\langle x_i \| y_i\rangle\ \texttt{OP\_CHECKHDPROOF}$, 34 bytes, with
+$x_i=\PRF(C,\texttt{p2mr-x},i)$ and $y_i=\F(x_i,R)$. The option leaves form a balanced subtree and
+the fallback leaf is its sibling. Leaf and branch hashes are those of BIP341, 32 bytes, with sorted
+children. A key-leaf signature is the SHRINCS signature of the BIP342 signature message, with the
+flag as \texttt{key\_version}, followed by a \texttt{hash\_type} byte; it commits to the leaf hash
+and, with \texttt{SIGHASH\_ALL}, to the whole spending transaction.
+
+\paragraph{Sizes.} The witness stack is the signature or proof, the leaf script and the control
+block. Measured, serialized with length prefixes:
+
+\begin{center}\begin{tabular}{@{}lrr@{}}\toprule
+ & Native & P2MR\\\midrule
+Fast, $K=8$, first signature & 683 & 753\\
+Fast, after one fee bump & 699 & 769\\
+Fallback & 4{,}399 & 4{,}419\\\bottomrule
+\end{tabular}\end{center}
+
+The fast path costs 70 bytes more: 64 because the four siblings are 32 bytes and not 16, 2 for
+length prefixes, 2 for the opcodes that push and drop the blind, 1 for the scheme flag and 1 for
+\texttt{hash\_type}. Per input that is 229.25 vB against 211.75.
+
+\paragraph{What carries over.} Tree binding for this form is mechanised
+(\lean{script\_binding}, \texttt{P2mr.lean}): for an unbalanced tree with sorted branches, a script
+whose path reaches the honest root is an honest leaf, under second-preimage hypotheses on honest
+values and leaf/branch domain separation. Theorems~\ref{thm:uf} and~\ref{thm:unl} are not restated
+for this encoding. We expect the same proofs to go through: the option leaf still hides behind a
+128-bit blind, an observer of a fast spend still sees one anchor seed, one root and sibling hashes,
+and sorted branches reveal less than the native format, which sends the leaf position. Hashes are
+32 bytes here, so the $4K\,q_H/2^{128}$ term of Theorem~\ref{thm:uf} would improve. This paragraph
+is an expectation, not a proof.
+
+\section{Why the hash-only path needs a budget (heuristic)}\label{sec:lower}
+
+This section is motivation. Nothing else in the paper depends on it, and it is not a theorem.
+
+Consider a wallet scheme whose algorithms use a random oracle $H$ with $\lambda$-bit outputs as a
+black box, with a deterministic verifier, and let $S=|\V|$.
+
+\paragraph{Claim (conditional, proof sketch only).}
+Let $A$ be all oracle inputs queried when deriving addresses from $\V$, at most $q$ per address,
+and $T_i$ the inputs queried by the honest verification of spend $i$. Assume: (i) the last answer
+of each verification is compared at full width with $D_i$, and every earlier answer is a full-width
+field of a later query, at most $f$ fields per query; (ii) with probability at most $\beta$ the
+last input of some $T_i$ that is new to the view-key holder lies in $A$; (iii) for independent
+wallets some two verification traces intersect with probability at most $\delta$, and the observer
+can afford all $N$ verifications. If all honest queries can be replayed in $Q$ calls and
+$p_0 = 1 - N\epsilon_{\mathrm{uf}} - \beta - \delta - \epsilon_{\mathrm{link}} > 0$, then
+\[
+   S \;\ge\; N\big(\lambda - \log_2(Q(1+qf))\big) - \log_2(1/p_0).
+\]
+\emph{Sketch.} (a) If a verification trace stayed inside what the view-key holder already queried,
+the holder could find an accepting witness by local search. So each trace has a last input
+$x_i\notin A$. (b) By (i) its answer is $D_i$ or a field of a derivation query, so the holder can
+list at most $1+qf$ candidates for $H(x_i)$ without querying $x_i$. (c) An observer who sees two
+traces intersect links them, so by (iii) the $x_i$ are distinct. (d) Predicting $N$ fresh oracle
+outputs to within lists of size $L$ from $S$ bits of advice succeeds with probability at most
+$2^S Q^N (L/2^{\lambda})^N$.
+
+\paragraph{Status.} Three stronger formulations were refuted while writing this. Two used
+adversaries with a smaller query budget than the honest algorithms. The third dropped the
+full-width condition in (i): a scheme that stores $\lambda/4$-bit hash prefixes of one-time secrets
+gets $S=N\lambda/2$ at security level $\lambda/4$. So the right reading is \emph{about one
+security-level's worth of view-key bits per unlinkable spend}. Conditions (ii) and (iii) hold for
+Lamport, WOTS, Merkle and hypertree designs, including this one, where the frontier value is the
+anchor root. The claim has been checked only informally and is not formalized in Lean. Details and
+the counterexamples are in \texttt{docs/research/codex/}.
+
+\paragraph{The other route.} A proof that hides the verification trace escapes the argument. For
+relation~\eqref{eq:rel} the measured VOLE-in-the-Head proof is $3642+704n$ bytes for $n$ outputs
+sharing one authority. The fixed part is 2{,}586 bytes, of which 1{,}648 bytes are tree openings. We found no published transparent post-quantum proof below 2~KB for
+this relation at 128-bit security; that is a survey result, not a lower bound. Projections for other
+one-way functions are in \texttt{docs/research/codex/zk-answer.md}; they range from about 3{,}250 bytes
+(Rain-3, AIM3, Lynx) to about 2{,}640 bytes (a multivariate quadratic map, with an unvalidated
+parameter set). Each needs a different proof back end and its own cryptanalysis for this use. The options we know are therefore about 16 bytes of view key per
+unlinkable spend, or about 2.6 to 4.4~KB per spend. This scheme uses the first where it can and the
+second where it must.
+
+\section{Experimental formats and measurements}\label{sec:eval}
+
+\paragraph{Prototype.} Python for the hash path, a C circuit from an earlier prototype, on libtalos\_voleith
+(commit \texttt{f5cd17b}) for the proof. The anchor signature is the draft's stateful signature,
+made and checked with its reference code~\cite{shrincs}.
+
+\begin{table}[h]\centering\small
+\resizebox{\textwidth}{!}{\begin{tabular}{@{}lrrrl@{}}\toprule
+ & View key & Normal spend & Fallback & Unlinkable spends\\\midrule
+Plain SHRINCS & none & 596 & 5{,}825 & n/a\\
+NAEST (FAEST-128f, estimate) & 32 + seed & 7{,}210 & same & index space\\
+Proof per spend (this relation, plus a SHRINCS key) & 49 & 5{,}166 & same & index space\\
+All-$N$ commitment, $N=1024$ & 32{,}800 & 1{,}062 & 6{,}178 & 1{,}024\\
+\textbf{Native proof format}, $K=8$ & $49+16N$ & \textbf{679} & \textbf{4{,}395} & at most $N$ addresses fast, then fallback\\
+\bottomrule\end{tabular}}
+\caption{Witness bytes, excluding transaction framing. ``Normal spend'' is the first spend of an
+address. At depth three, the fee bumps add 16, 16 and 0 bytes successively. Rows 3 and 4 are earlier prototypes from the same line of work.}
+\end{table}
+
+\paragraph{Pool utilisation.} With $K$ uniform picks and no knowledge of future spends, the large-pool approximation for the
+fraction $u$ of used anchors is $du/d\alpha = 1-u^K$ in the load $\alpha$ (spends per anchor). Simulation
+at $N=1024$, $K=8$ gives cumulative fallback rates of 0.044\%, 1.689\% and 3.976\%
+at loads $\alpha=0.5,0.8,0.9$ respectively. At load 0.8 the mean native witness size
+for first spends without planning is about $679+0.01689(4395-679)\approx742$ bytes.
+
+\paragraph{Bitcoin weight.} Witness bytes cost one weight unit each. For a one-input transaction the
+input costs about 57.5 vB with a Taproot key spend, 191 vB with plain SHRINCS, 212 vB with the fast
+path and 1{,}141 vB with the fallback (\texttt{examples/02\_spend\_and\_fee\_bump.py}).
+
+\paragraph{Anchor parameters.} An anchor signs for one address, so its one-time signature can trade
+verifier work for bytes. WOTS+C cuts a 128-bit digest into digits of $\log_2 w$ bits, one
+16-byte chain value per digit, and fixes the digit sum, so there are no checksum chains. SHRINCS
+uses $w=16$. The prototype also has $w=256$:
+
+\begin{center}\begin{tabular}{@{}lrr@{}}\toprule
+ & $w=16$ & $w=256$\\\midrule
+Chains, target sum & 32, 240 & 16, 2{,}040\\
+Signature, first leaf & 548 & 292\\
+Normal spend, native & 679 & 423\\
+Normal spend, P2MR (serialized) & 753 & 497\\
+Chain calls to verify & 240 & 2{,}040\\
+Expected grinding trials to sign & 65.7 & 748.0\\\bottomrule
+\end{tabular}\end{center}
+
+Sizes and chain calls are measured; the trial counts are exact counts of digit vectors with the
+target sum (300 signatures averaged 735). Verification hashes 8.5 times as much. If a chain step
+is one SHA-256 compression, at the 118~ns we measured for a short input on a laptop, one $w=256$
+spend costs about 0.24~ms of chain hashing and a block of one million vbytes filled with such
+P2MR inputs (about 6{,}050) about 1.5~s on one core. That is an estimate under that assumption; the
+prototype uses two compressions per step. The two sets use separate hash domains. The native
+verifier reads the set from the first signature byte; on P2MR the option leaf's CHECKSIGMUX flag
+selects it, a second placeholder flag for $w=256$. Theorem~\ref{thm:uf} holds for either set with
+$\Adv^{\mathrm{sig}}$ of that set; we did no parameter-specific analysis of $w=256$. It is a
+different signature scheme, not a SHRINCS parameter set: the draft fixes 4-bit digits and reads the
+first signature byte as a leaf height, so no SHRINCS verifier accepts it. On-chain use needs its own
+consensus rules, such as a separately activated CHECKSIGMUX scheme flag~\cite{checksigmux}, as the
+proof fallback does. The draft names this lever and
+declines it, to keep worst-case verification cost per signature byte near that of its stateless
+part; here that cost is 0.44 chain calls per byte at $w=16$ and 7.0 at $w=256$. Larger $w$ continues the trade:
+$w=1024$ gives 13 chains and a 375-byte spend at 7{,}034 chain calls (computed, not built).
+
+\paragraph{Time.} Fallback prove and verify take 50 to 80 ms each through Python on an Apple laptop.
+Building a pool of 64 depth-3 anchors takes under a second in Python.
+
+\section{Method and review history}\label{sec:method}
 The construction, proofs and Lean files were drafted by an AI assistant working from an earlier
 research thread by the repository owner. A second model was asked, with the claims stated as open
 questions, to prove or refute the lower bound (it refuted two formulations and supplied the
@@ -1189,7 +1263,9 @@ both sections. It found no wrong bound. It found that the assumption adversaries
 hybrid step must not condition on distinct scripts, that a sentence about key generation in the
 slot argument was false, and that Lemma~\ref{lem:pos} was false with a marginal condition and
 needs a joint one. These are repaired here and were not refereed again. Its prompts and answers are in \texttt{docs/research/codex/}.
-Nothing here has had human cryptographic review.
+The hash-only wallet was moved to the front of the paper in draft v0.7.
+The experimental proof analysis is retained separately. The changes to presentation
+and the finite-pool calculation have not received an independent human review.
 
 \begin{thebibliography}{99}
 \bibitem{shrincs} SHRINCS draft BIP, submitted as bitcoin/bips pull request 2407,
