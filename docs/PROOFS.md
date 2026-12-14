@@ -5,6 +5,12 @@ The [paper](../paper/hdshrincs.pdf) asks two questions about **one wallet** in a
 - **W-UF (unforgeability).** Can someone who knows the view key and can request spends produce an accepted witness for a fresh address-index and message pair?
 - **W-UNL (unlinkability).** Without the view key, can an observer distinguish one wallet from separate wallets for each address, given the information the ideal game deliberately shares?
 
+For hash-only P2MR, W-UF counts a pair as fresh only if the signer has never signed that
+[address index and signature message](SPEC.md#signed-message) together. The message includes
+the sighash type. With `SIGHASH_NONE`, changing only the outputs leaves the message unchanged,
+so the same signature still verifies. The [sighash tests](../tests/test_p2mr.py) show how
+`SIGHASH_ALL` changes the result.
+
 The games allow adaptive queries. The signer follows the allocation rule and never reuses a one-time key.
 The quantum model allows superposition queries to the public hashes. Wallet requests and replies remain classical.
 

@@ -279,11 +279,15 @@ record = body || "\n" || hex(HMAC-SHA256(mac_key, body)) || "\n"
 
 | Field | Meaning |
 |---|---|
-| `pool_id` | `SHA-256("hdshrincs-state/pool" \|\| view.encode() \|\| [d] \|\| kind)`, `kind` the anchor set's kind byte, `0x00` for W16 and `0x02` for W256. A record of another pool is refused. |
+| `pool_id` | `SHA-256("hdshrincs-state/anchors" \|\| [K] \|\| C \|\| concat(anchor roots in order) \|\| [d] \|\| kind)`, `kind` the anchor set's kind byte, `0x00` for W16 and `0x02` for W256. A record of another pool is refused. |
 | `mac_key` | `prf(m, "state-mac")`. An edited record is refused. |
 | `seq` | 0 for a new wallet, +1 per write. |
 | `assigned` | Sorted pairs. Each address at most once, each anchor at most once, each anchor one of the address's picks. |
 | `next` | Sorted pairs, `1 <= leaf <= d + 1`. The next unused leaf; `d + 1` records an exhausted anchor. An anchor not listed has used no leaf. The anchors listed are exactly the assigned ones. |
+
+All signers using the same anchors must share one store. The fallback root is
+excluded from `pool_id` so installing or removing the proof engine leaves the
+hash-only wallet's assignments and counters intact.
 
 Fast spend, under the signer's lock and the store's exclusive lock (`FileStore`: `flock` on
 `path + ".lock"`):
@@ -537,6 +541,10 @@ in section 6): at depth three the four fast witnesses take 753, 769, 785 and 785
 w = 256 set the first-use signature is 292 bytes and the P2MR fast witness is 497 bytes (K = 8).
 
 ### Spending
+
+For both P2MR variants the signer checks that address `i` matches the scriptPubKey
+of `txc.spent[txc.index]`. A mismatch raises `ValueError` before the signer reserves
+a leaf, signs a message or generates a fallback proof.
 
 - Fast: `spend(signer, i, txc, anchor=None, hash_type=SIGHASH_ALL)`. An invalid `hash_type`, or
   `SIGHASH_SINGLE` without a matching output, raises `ValueError` before any anchor is taken. Then

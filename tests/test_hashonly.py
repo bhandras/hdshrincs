@@ -116,6 +116,10 @@ class HashOnly(unittest.TestCase):
         self.assertEqual(p2mr.witness_size(bump), 769)
         self.assertTrue(ho.verify(spk, txc(self.view, 20, b"n"), bump))
 
+    def test_stateless_wrong_address(self):
+        with self.assertRaisesRegex(ValueError, "spent output"):
+            self.cold.spend_stateless(self.a, txc(self.view, self.b))
+
     def test_stateless_spend(self):
         spk, c = self.view.script_pubkey(self.a), txc(self.view, self.a)
         st = self.st[self.a]

@@ -6,6 +6,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import Mock, patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -118,6 +119,52 @@ class Persistence(unittest.TestCase):
         # The same wallet secret with other parameters: authentic, another pool.
         wider = signer(state.MemoryStore(data), k=4)
         self.assertIsNotNone(wider._ledger.error)
+
+    def test_hashonly_restart_across_proof_engines(self):
+        # Exercise the switch even on CI, where the C library is absent.
+        engine = pool.zk or Mock(f=Mock(return_value=bytes(16)))
+        store = state.FileStore(self.path)
+        params = dict(n=4, k=2, depth=2, m=1, store=store)
+        with patch.object(pool, "zk", None):
+            cold = ho.Signer(SEED, create=True, **params)
+            spk = cold.view.script_pubkey(0)
+            cold.spend(0, p2mr_txc(spk))
+            anchor = cold.pool.anchor_of(0)
+        for q, backend in enumerate((engine, None), start=1):
+            with patch.object(pool, "zk", backend):
+                again = ho.Signer(SEED, **params)
+                self.assertEqual(again.view.encode(), cold.view.encode())
+                self.assertEqual(again.view.script_pubkey(0), spk)
+                self.assertEqual(again.pool.anchor_of(0), anchor)
+                self.assertEqual(again.pool.next_leaf(anchor), q)
+                txc = p2mr_txc(spk, bytes([q]))
+                self.assertTrue(ho.verify(spk, txc, again.spend(0, txc)))
+
+    def test_wrong_address_preserves_proof_wallet_state(self):
+        store = state.FileStore(self.path)
+        cold = signer(store, create=True)
+        txc = p2mr_txc(p2mr.script_pubkey(cold.view, 1))
+        before = store.load()
+        with self.assertRaisesRegex(ValueError, "spent output"):
+            p2mr.spend(cold, 0, txc)
+        self.assertEqual(store.load(), before)
+        again = signer(store)
+        self.assertIsNone(again.anchor_of(0))
+        stack = p2mr.spend(again, 1, txc)
+        self.assertTrue(p2mr.verify(txc.spent[0].script_pubkey, txc, stack))
+
+    def test_wrong_address_preserves_hashonly_wallet_state(self):
+        store = state.FileStore(self.path)
+        cold = ho.Signer(SEED, **PARAMS, m=1, store=store, create=True)
+        txc = p2mr_txc(cold.view.script_pubkey(1))
+        before = store.load()
+        with self.assertRaisesRegex(ValueError, "spent output"):
+            cold.spend(0, txc)
+        self.assertEqual(store.load(), before)
+        again = ho.Signer(SEED, **PARAMS, m=1, store=store)
+        self.assertIsNone(again.pool.anchor_of(0))
+        stack = again.spend(1, txc)
+        self.assertTrue(ho.verify(txc.spent[0].script_pubkey, txc, stack))
 
     def test_hashonly_signer_passes_the_store(self):
         store = state.MemoryStore()
