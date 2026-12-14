@@ -236,8 +236,15 @@ questions for each variant.
 
 ## License
 
-No license has been chosen. The optional [lab build](docs/RUN.md#optional-proof-engine) fetches libtalos_voleith (AGPL-3.0-only).
-`hdshrincs/vendor/shrincs.py` is the SHRINCS reference code from bitcoin/bips#2407 at `7bfbd44`,
-unmodified, under CC0-1.0 OR MIT.
+HD-SHRINCS is available under the [MIT License](LICENSE).
 
+The [SHRINCS reference implementation](hdshrincs/vendor/shrincs.py)
+is an unmodified copy from [the draft BIP][shrincs] at `7bfbd44`.
+It retains its upstream license (`CC0-1.0 OR MIT`).
+
+The optional [lab build](docs/RUN.md#optional-proof-engine) downloads
+[libtalos_voleith][vole] and links it into `.deps/hidden.so`. Review
+its `AGPL-3.0-only` terms before redistributing that library.
+
+[vole]: https://github.com/TalosLogic/libtalos_voleith/blob/f5cd17b2832d88313b80931714bf90f5dd6c372b/LICENSE
 [shrincs]: https://github.com/bitcoin/bips/blob/7bfbd44/bip-XXXX.md
