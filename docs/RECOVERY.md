@@ -1,22 +1,34 @@
 # Recovering addresses after losing state
 
-Use synthetic data only. [Example 07](../examples/07_bip39_restore.py) runs a recovery
-with a public BIP39 test vector. The [seed code](../hdshrincs/bip39.py) accepts a sentence
-without validating its checksum.
+The seed and original wallet parameters give you back the same
+addresses. To find payments, you still need to scan the blockchain.
+Even a complete scan can't tell you which one-time keys are safe
+to use.
 
-The seed and original wallet parameters recover the addresses. They cannot tell the signer
-which one-time keys have already signed. Even a signature that never reached the chain
-may have used a key. The signer keeps this record in its state store
-([state.py](../hdshrincs/state.py)), not in the words.
+Suppose you sign a replacement transaction to raise the fee, but the
+original confirms before you broadcast the replacement. The chain
+shows one signature. You've used two keys. Only the signer's
+[state store](../hdshrincs/state.py) records both.
+
+**Use synthetic data only.**
+[Example 07](../examples/07_bip39_restore.py)
+uses a public BIP39 test vector. The [prototype](../hdshrincs/bip39.py)
+accepts a sentence without checking its checksum.
 
 ```
 words  --BIP39: PBKDF2-HMAC-SHA512, 2048 rounds-->         64-byte BIP39 seed
        --HMAC-SHA512 with key "HD-SHRINCS seed", 32 bytes-->  wallet seed
 ```
 
-BIP32 uses a different HMAC label at the second step. See [the seed specification](LAB.md#seed-from-bip39-words).
+HD-SHRINCS and BIP32 use different HMAC labels in the second step.
+The [seed specification](LAB.md#seed-from-bip39-words) gives the
+exact inputs.
 
 ## Backup checklist
+
+Keep a copy of the wallet parameters with the words. The parameters
+are public, and this prototype leaves you to choose values that a
+standard could fix, much as BIP44 fixes a derivation path.
 
 | Item | In the words? | If it is wrong |
 |---|---|---|
@@ -26,33 +38,57 @@ BIP32 uses a different HMAC label at the second step. See [the seed specificatio
 | `M` (hash-only mode) | no | some addresses match, the others are missing |
 | Which one-time keys are used, which anchor serves which address | no | cannot be recovered |
 
-The parameters are not secret. Write them down with the words. A deployed standard would fix them,
-as BIP44 fixes its path.
-
 ## Recovery steps
 
-1. Words to wallet seed (`bip39.seed_from_words`).
-2. Build the signer with the original parameters and `restored=True`. That turns the fast path off.
-3. Re-derive the view key. It is identical to the old one.
-4. Scan addresses 0, 1, 2, ... for funds, with a gap limit as for BIP32. The prototype has no
-   scanner.
-5. Spend what is found on the fallback path. Hash-only mode: 5,886 bytes per input. The native proof costs 4,395 bytes before framing, or several inputs can share one proof.
-   The P2MR proof fallback costs 4,419 bytes including framing.
-6. To get cheap spends back, move the funds to a wallet made from new words.
+1. Derive the wallet seed with `bip39.seed_from_words`. Include the
+   original passphrase if you used one.
+2. Load the original parameters and set `restored=True`. This disables
+   fast signing while letting you reproduce the original view key.
+3. Derive the output scripts again, starting at index 0. Scan for
+   matching outputs through the range of issued indices, including
+   gaps. If you rely on a gap limit as in BIP32 wallets, a long run
+   of unused addresses can hide later payments. The prototype leaves
+   scanning to the wallet.
+4. Spend any funds you find through the fallback. The old addresses
+   can still receive payments, and those coins also use the fallback.
+5. To use the fast path again, move the funds to a wallet created
+   from fresh words.
 
-The old addresses keep working after a restore. Coins sent to them spend on the fallback.
+For the hash-only wallet, each fallback witness takes 5,886 bytes.
+A sweep reveals which inputs share one of the `M` stateless keys,
+even across transactions. Grouping inputs in one transaction
+already links them.
+
+The experimental P2MR proof costs 4,419 bytes including framing.
+The native proof format takes 4,395 bytes before framing and lets
+several inputs share a proof.
 
 ## Mistakes to avoid
 
-| Do not | Why |
-|---|---|
-| Fast-spend from a restored wallet | The wallet does not know which one-time keys are used. A one-time key that signs two messages lets others forge with it. `restored=True` blocks this, and so does a signer that starts without its state record. Example 07, step 8, shows the reuse when a restore is started as a new wallet with `create=True`. |
-| Restore an old device image, file backup or VM snapshot and go on fast-spending | Old state is lost state. A plain state file does not notice: only a monotonic counter catches an old record, and the prototype has the hook for one but no hardware counter. If the copy is older than the last signature, restore from the words with `restored=True`. |
-| Sign on two devices made from the same words | They do not share state. One device signs. The others hold the view key only. |
-| Start a new pool from the same words | A new pool needs randomness that is not in the seed. This is the SHRINCS rule for lost state. A new account number is safe only if it never signed on any device, which a restore cannot check. New words are certain. |
-| Take the wallet seed from a BIP32 key (an xprv or a child key) | Then a broken elliptic-curve key leads to it. Take it from the BIP39 seed as above. |
-| Guess the parameters | Some or all addresses can silently change. |
+**Starting over with `create=True`.** A signer without its record
+normally refuses fast spends. Starting a new wallet from a used seed
+resets the counters and can reuse a one-time key. Signing different
+messages with that key can enable a forgery. Step 8 of example 07
+reproduces the mistake.
 
-One privacy cost in hash-only mode: fallback spends that share one of the `M` stateless keys link
-to each other. A sweep after a restore shows those groups. Inputs of one transaction are linked
-anyway.
+**Trusting an old snapshot.** A device image, file backup or VM
+snapshot can predate the latest signature. A plain state file can't
+detect that rollback. The prototype has a hook for a monotonic
+counter but no hardware counter. If the record may be stale, restore
+with `restored=True`.
+
+**Running two independent signers.** Two devices with the same words
+can both pick the same one-time key. Keep one signer and give the
+other devices the view key.
+
+**Reusing the words for a new pool.** After losing state you can't
+establish that a particular account number has never signed on any
+device. Fresh words supply the new randomness SHRINCS requires.
+
+**Deriving the seed from a BIP32 key.** Anyone who recovers that
+elliptic-curve private key could then derive the wallet seed too.
+Start from the BIP39 seed as shown above.
+
+**Guessing the parameters.** A wrong value can silently change some
+or all addresses. In particular, finding one familiar address doesn't
+tell you that `M` is correct.

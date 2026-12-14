@@ -1,7 +1,11 @@
 # Running the prototype
 
-Use Python 3.12 and synthetic data. Run each block from the repository root.
-Start with the hash-only wallet. It needs no external libraries.
+Start with example 06. It derives an address from a view key and
+spends from it. Example 07 then shows what changes when the signer
+has only its backup words and wallet parameters.
+
+Both run on Python 3.12 with the standard library. Use synthetic data
+only and run the commands from the repository root.
 
 ```sh
 python3 examples/06_hash_only.py
@@ -9,13 +13,16 @@ python3 examples/07_bip39_restore.py
 python3 -m unittest discover -s tests
 ```
 
-The hash-only examples take under a minute each and the tests a few minutes: stateless keys and
-signatures use the SHRINCS reference code, which is slow in Python.
+Allow up to a minute per example and a few minutes for the tests.
+The Python reference implementation spends much of that time
+generating stateless keys and signing.
 
 ## Optional proof engine
 
-Install Git, CMake and a C compiler. [build.sh](../build.sh) downloads a pinned
-libtalos_voleith revision and its submodule, then builds the C proof engine in `.deps/`.
+You only need the C library to try the proof variants. Install Git,
+CMake and a C compiler, then run [build.sh](../build.sh). It fetches
+a pinned revision of libtalos_voleith and its submodule and builds
+the proof engine in `.deps/`.
 
 ```sh
 ./build.sh
@@ -24,35 +31,39 @@ python3 examples/03_restore_and_fallback.py
 python3 examples/05_p2mr.py
 ```
 
-Without this build, tests requiring the proof engine skip. A SHA-256 substitute for
-the AES function changes the native and P2MR proof addresses. Hash-only outputs
-use the stateless fallback and are independent of that substitution.
+Without the library, the test suite skips cases that require the
+proof engine. The prototype also substitutes SHA-256 for AES, so
+native and P2MR proof addresses change when you install the library.
+Hash-only addresses stay the same.
 
 ## Examples
 
-Examples 01–04 use the native format, 05 uses P2MR with a proof leaf, and 06–07
-use hash-only P2MR. Their wallet parameters vary.
+Examples 01–04 use the native format. Example 05 moves the proof
+into a P2MR script tree, while 06 and 07 use the hash-only wallet.
+Check the parameters in each example before comparing their results.
 
 | File | What it shows |
 |---|---|
-| [examples/01_watch_only_invoices.py](../examples/01_watch_only_invoices.py) | Derive addresses from the view key alone. |
-| [examples/02_spend_and_fee_bump.py](../examples/02_spend_and_fee_bump.py) | Builds a spend transaction, its weight and fee. An RBF bump costs 16 more bytes. Compares with P2TR and plain SHRINCS. |
-| [examples/03_restore_and_fallback.py](../examples/03_restore_and_fallback.py) | A restore with lost state must use the proof fallback. |
-| [examples/04_chain_observer.py](../examples/04_chain_observer.py) | What a chain observer can and cannot link. |
-| [examples/05_p2mr.py](../examples/05_p2mr.py) | P2MR (BIP 360) script trees: CHECKSIGMUX key leaves with hypothetical scheme flags, and a hypothetical proof opcode. Witness stack items, fee bump, fallback, size table. |
-| [examples/06_hash_only.py](../examples/06_hash_only.py) | Hash-only mode. Fast spend, then stateless spends from a seed-only restore, which spends link, and a size table. Needs no `./build.sh`. |
-| [examples/07_bip39_restore.py](../examples/07_bip39_restore.py) | BIP39 words to a wallet, a restore with the original parameters, what the restored wallet can and must not do. Needs no `./build.sh`. |
-| [examples/08_compare.py](../examples/08_compare.py) | Compare [address lists and pool costs](COSTS.md#how-often-does-the-fallback-matter). Optional `--timings` runs the reference code. |
+| [01 · Watch only](../examples/01_watch_only_invoices.py) | Derive addresses with just the view key. |
+| [02 · Fee bump](../examples/02_spend_and_fee_bump.py) | Compare weight and fees with Taproot and plain SHRINCS. The first replacement adds 16 bytes. |
+| [03 · Restore](../examples/03_restore_and_fallback.py) | Spend with a proof after losing the signing record. |
+| [04 · Chain observer](../examples/04_chain_observer.py) | See which spends an observer can link. |
+| [05 · P2MR](../examples/05_p2mr.py) | Inspect the witness for a first spend, fee bump and fallback under proposed BIP 360 rules with hypothetical CHECKSIGMUX flags and a proof opcode. |
+| [06 · Hash-only wallet](../examples/06_hash_only.py) | Compare fast and stateless witness sizes and see which fallback spends share a key. |
+| [07 · BIP39 recovery](../examples/07_bip39_restore.py) | Restore the wallet from words and see why the signer disables the fast path. |
+| [08 · Address lists](../examples/08_compare.py) | Compare [lists and pools](COSTS.md#how-often-does-the-fallback-matter). Add `--timings` to run the reference code. |
 
 ## Lean and paper
 
-With elan installed, build the [formalization](../lean/README.md) using the pinned toolchain.
+To check the [formal proofs](../lean/README.md), install `elan`.
+It selects the Lean version pinned in the repository.
 
 ```sh
 (cd lean && lake build)
 ```
 
-With Tectonic installed, rebuild the [paper](../paper/hdshrincs.pdf).
+To rebuild the [paper](../paper/hdshrincs.pdf), install Tectonic
+and run the following command.
 
 ```sh
 (cd paper && tectonic hdshrincs.tex)
