@@ -1,35 +1,30 @@
 # HD-SHRINCS wallet specification
 
-A watch-only wallet derives receiving addresses while the signer is offline.
-The signer assigns a stateful key on the first fast spend from an address. Deriving an
-address, monitoring it and receiving funds consume no one-time keys.
+A watch-only wallet can derive addresses, watch them and receive
+payments while the signer stays offline. None of those operations
+uses a one-time key. The signer assigns an anchor to an address
+when it first signs a fast spend from that address.
 
-This document specifies the [hash-only wallet](../hdshrincs/hashonly.py)
-with the draft SHRINCS parameters (`w = 16`). **Research only. Never fund
-these outputs.** The Bitcoin rules below are proposals.
+This specification covers the
+[hash-only wallet](../hdshrincs/hashonly.py)
+with the draft SHRINCS parameters (`w = 16`). **Research only.
+Never fund these outputs.** The Bitcoin rules below are proposals.
 
 ## Why derive addresses instead of sending a list?
 
-A signer can send another batch of addresses whenever it signs. If each batch
-lasts until the next signing session, a list is simpler and cheaper to spend
-from. If the list runs out sooner, the wallet needs the signer to issue a
-new address. It can still receive payments to addresses already issued.
+If a batch of addresses lasts until the next signing session, a list
+is simpler and costs less to spend from. If it runs out, the wallet
+needs the signer to issue another address. It can still receive
+payments at the old ones.
 
-HD-SHRINCS fits a wallet that issues many addresses between signer contacts
-and spends from few of them. For 1,000 independent keys, the signer generates
-1,000 stateless roots. The [README wallet](../README.md#example-usage) uses
-four stateless roots and 64 stateful anchors. It can keep issuing addresses
-even when every anchor is taken.
+Consider a wallet that needs 1,000 addresses before the signer comes
+back online. With independent SHRINCS keys the signer has to generate
+1,000 stateless roots. The [README wallet](../README.md#example-usage)
+uses four stateless roots and 64 anchors to cover the same range.
 
-The trade-off is how many **distinct addresses can spend cheaply**. If only
-20 of 1,000 addresses ever spend, the signer needs at most 20 anchors. If all
-1,000 spend, at least 936 must use the fallback. A plain SHRINCS first spend
-costs an estimated 607 witness bytes. This wallet uses 753 bytes on the first
-fast spend and 5,886 on fallback. Spends with the same fallback key are linkable.
-See [measurements and simulation](COSTS.md#how-often-does-the-fallback-matter).
-
-Both designs put a 32-byte root in the output. With a shared network and
-encoding, a list needs only those roots. The table compares off-chain transfers.
+Both wallets put a 32-byte root in each output. If they agree on the
+network and encoding, the signer can send just the roots for a list.
+Here's how much data each wallet needs from the signer.
 
 | Addresses to issue | List of P2MR roots | HD-SHRINCS view key |
 |---:|---:|---:|
@@ -37,12 +32,22 @@ encoding, a list needs only those roots. The table compares off-chain transfers.
 | 64 | 2,048 B | 1,125 B |
 | 1,000 | 32,000 B | 1,125 B |
 
-The view key takes fewer bytes starting at 36 roots. A list in batches of 64
-needs 15 refills to reach 1,000 addresses. Refills can coincide with signing.
+At 36 addresses the view key is already smaller. Sending 64 roots
+at a time takes 15 refills to reach 1,000, though some refills may
+coincide with signing sessions.
 
-For rescans, record the issued indices, including gaps. With a list, retain
-the roots or regenerate them with the signer. With a view key, derive them
-again locally.
+The cost on-chain depends on how many distinct addresses the wallet
+spends from. If it spends from 20, it needs at most 20 anchors.
+If it spends from all 1,000, at least 936 must use the fallback.
+Those spends reveal which addresses share a fallback key.
+
+The [first witness](COSTS.md#how-often-does-the-fallback-matter)
+takes an estimated 607 bytes for an independent key, 753 bytes on
+the fast path and 5,886 bytes on fallback.
+
+For rescans, keep the range of issued indices, including gaps. A
+wallet with a list also needs the roots or access to the signer to
+regenerate them. With a view key it can derive them locally.
 
 ## 1. Export a view key
 
@@ -53,10 +58,12 @@ again locally.
 | `M` | Stateless fallback keys | 4 |
 | `d` | Anchor depth, giving `d + 1` one-time signatures per anchor | 3 |
 
-The signer generates the roots from a 32-byte seed and an account number.
-For the lab encoding, `N` and `M` are positive 16-bit counts, `K` is a power
-of two that fits in one byte and does not exceed `N`, and `1 <= d <= 252`.
-Integers below are big-endian. Brackets denote a single byte.
+Start with a 32-byte seed and an account number. In the lab
+encoding, `N` and `M` are positive 16-bit counts. Choose a power of
+two for `K` that fits in one byte and is at most `N`. The depth
+must satisfy `1 <= d <= 252`.
+
+Encode integers in big-endian order. Brackets denote a single byte.
 
 ```text
 PRF(key, label, data) = HMAC-SHA256(key, "shrincs-hd-pool/lab-v1/" || label || "/" || data)
@@ -64,18 +71,25 @@ s = PRF(seed, "account", u32(account) || u32(N) || [K] || [d])
 C = PRF(s, "chain", empty)
 ```
 
-For anchor `a`, split `PRF(s, "anchor", u32(a))` into two 16-byte halves
-for the secret seed and PRF key. Its public seed is
-`PRF(C, "pkseed", u32(a))[:16]`. Compute its unbalanced stateful tree root
-at depth `d` as in [Anchor](../hdshrincs/pool.py).
+For each anchor `a`, split `PRF(s, "anchor", u32(a))` in half.
+The first 16 bytes give the secret seed and the last 16 give the
+PRF key. Derive the public seed as `PRF(C, "pkseed", u32(a))[:16]`.
+Use these values to compute the root of the unbalanced stateful tree
+at depth `d`, as in [Anchor](../hdshrincs/pool.py).
 
-For stateless key `t`, take the first 16 bytes of each PRF output.
-Use `s` with labels `sl-seed` and `sl-prf` for the two secrets, and `C`
-with `slseed` for the public seed. Each uses `u32(t)` as data. Compute the
-[stateless root](../hdshrincs/stateless.py) from the secret and public seeds.
+For each stateless key `t`, use `u32(t)` as the data in three PRF
+calls. Take the first 16 bytes of each result.
 
-Export the following bytes in index order. Keep the seed and signing state
-with the signer. Anyone with the view key can track the account.
+| Value | PRF key | Label |
+|---|---|---|
+| Secret seed | `s` | `sl-seed` |
+| Secret PRF key | `s` | `sl-prf` |
+| Public seed | `C` | `slseed` |
+
+Compute the [stateless root](../hdshrincs/stateless.py) from the
+secret and public seeds. Keep the secrets and signing state on the
+signer. Export the roots in index order using the layout below.
+Anyone who receives this view key can track the account.
 
 ```text
 [K] || C || u16(N) || u16(M) || N anchor roots || M stateless roots
@@ -109,12 +123,15 @@ For address index `0 <= i < 2^32`, use the view key alone.
 | Candidate | 16 zero bytes | Anchor root |
 | Fallback | Stateless root | 16 zero bytes |
 
-Use the [BIP 341](https://bips.dev/341/) tagged hashes. Hash each script as
-`TapLeaf(0xc2 || 0x45 || script)`. Combine adjacent candidate hashes into a
-balanced tree. At each branch hash the lexicographically smaller child first.
-Combine the candidate tree root with the fallback leaf using the same rule.
-The [P2MR](https://bips.dev/360/) scriptPubKey is `0x52 0x20` followed by
-that 32-byte root.
+Compute the [P2MR](https://bips.dev/360/) output with the tagged
+hashes from [BIP 341](https://bips.dev/341/).
+
+1. Hash each script as `TapLeaf(0xc2 || 0x45 || script)`.
+2. Pair adjacent candidate hashes to build a balanced tree. At each
+   branch, hash the lexicographically smaller child first.
+3. Combine the candidate root with the fallback leaf using the same
+   ordering rule. Append the resulting 32-byte root to `0x52 0x20`
+   to form the scriptPubKey.
 
 ### Example with overlapping candidates
 
@@ -126,30 +143,36 @@ wallet derives these two outputs.
 | 7 | 12, 48, 32, 37, 51, 43, 28, 18 | 2 |
 | 14 | 32, 18, 12, 49, 16, 15, 62, 36 | 2 |
 
-Suppose the first spend from index 7 claims anchor 12. Index 14 can still
-use 32 or 18 if they are free. It cannot claim 12. Neither address changes.
-If both addresses spend via fallback, both reveal key 2 and an observer
-can link those spends.
+If the signer assigns anchor 12 to address 7, it skips 12 when
+spending from address 14. The other two shared candidates, 32 and
+18, remain available until someone claims them. Neither address
+changes. If both spends use the fallback, anyone can link them by
+the public key for index 2.
 
 ## 3. Spend
 
-Check that the derived scriptPubKey matches the output spent by the requested
-transaction input. The wallet address index and transaction input index are
-separate values.
+The address index identifies the script to derive. The input index
+identifies the transaction input spending the output. Check that the
+derived scriptPubKey matches that input's previous output.
 
-- **First fast spend.** Under the store lock, choose uniformly among the
-  address's unassigned candidates. Record the assignment and advance the
-  leaf counter durably before signing. An uncertain write stops fast signing.
-- **Later fast spends.** Use the same anchor and the next unused leaf. At
-  depth three the four witnesses are 753, 769, 785 and 785 bytes for `K = 8`.
-  Even an unbroadcast signature consumes a leaf.
-- **Fallback.** Use the committed stateless key when all candidates are
-  taken, the assigned anchor is exhausted or reliable signing state is
-  missing. The caller requests this explicitly with `spend_stateless()`.
+**First fast spend.** Hold the store lock while choosing uniformly
+among the address's free candidates. Save the assignment and advance
+the leaf counter durably before signing. Stop fast signing if the
+outcome of a write is uncertain.
 
-All signers using the same anchors must share one store. A file alone cannot
-detect a restored older copy. See [signing state](LAB.md#91-signing-state)
-and [recovery](RECOVERY.md). Changing `N` derives a different account.
+**Later fast spends.** Use the next unused leaf of the same anchor.
+At depth three with `K = 8`, the four witnesses take 753, 769, 785
+and 785 bytes. Even a signature you never broadcast consumes a leaf.
+
+**Fallback.** Call `spend_stateless()` explicitly to use the
+committed stateless key. You'll need it if all candidates are
+taken, the assigned anchor has run out of leaves or the signer
+no longer has a reliable record.
+
+All signers using the same anchors must share one store. A file
+alone can't detect a rollback to an older copy. See
+[signing state](LAB.md#91-signing-state) and [recovery](RECOVERY.md).
+Changing `N` derives a different account.
 
 ## Signed message
 
@@ -163,22 +186,26 @@ digest  = TapSighash(0x00 || m || leaf_hash || flag || 0xffffffff)
 witness = [signature || hash_type, script, 0xc3 || sibling_hashes]
 ```
 
-Sibling hashes run from the selected leaf to the root. A verifier checks the
-spent output, reconstructs the root from the script and path, and verifies
-the signature against the public key in the script. It needs no view key.
-See the [prototype verifier](../hdshrincs/p2mr.py) and [proof scope](PROOFS.md).
+List sibling hashes from the selected leaf toward the root. The
+[verifier](../hdshrincs/p2mr.py) reconstructs the root from the
+script and path, checks it against the spent output and verifies the
+signature with the public key in the script. It needs no view key.
+See [proof scope](PROOFS.md) for the assumptions behind these checks.
 
 ## Deployment limits
 
-Bitcoin would need P2MR and rules for checking SHRINCS signatures. The lab
-uses a placeholder flag (`0x01`), signature cost and empty context. The
-[SHRINCS draft](https://github.com/bitcoin/bips/pull/2407) verifier accepts
-the candidate key layout, but the draft does not specify disabling the
-stateless slot this way. The paper states the extra assumption explicitly.
+Bitcoin would need P2MR and rules for checking SHRINCS signatures.
+The lab uses a placeholder flag (`0x01`), a provisional signature
+cost and an empty context.
 
-The draft's key generator produces both roots together. This wallet derives
-the components separately, so a library that enforces the draft's signing
-rules may refuse them.
+One question concerns the zero stateless root in a candidate script.
+The [SHRINCS draft](https://github.com/bitcoin/bips/pull/2407)
+verifier accepts that layout, but the draft leaves this use
+unspecified. The paper states the extra assumption explicitly.
 
-The [lab reference](LAB.md) covers the exact signature layouts, test vectors,
-state file and other research formats.
+There's a separate issue at key generation. The draft generates both
+roots together. This wallet derives them separately, so a library
+that enforces the draft's signing rules may reject the keys.
+
+The [lab reference](LAB.md) gives the signature layouts, test
+vectors, state file and other research formats.

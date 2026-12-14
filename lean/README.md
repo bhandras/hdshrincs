@@ -1,30 +1,120 @@
 # Lean formalization
 
-Lean 4 proofs of the deterministic core of the HD-SHRINCS security argument. No dependencies. The
-files contain no `sorry`.
+Suppose a verifier accepts a spend the signer never authorized.
+Which signature or proof must the witness contain? The Lean 4 model
+answers that question under explicit assumptions about the hashes
+and keys. The [paper](../paper/hdshrincs.pdf) then bounds the
+probability of each outcome.
+
+The files use Lean's standard library, have no external dependencies
+and contain no `sorry`. For a comparison of the wallet variants,
+see [proof coverage](../docs/PROOFS.md).
 
 ## What is proved
 
-| File | Theorem | Statement |
+### Which script did the witness open?
+
+The first step is to connect a path in the witness to a leaf in
+the original tree. The two formats encode paths differently.
+
+- In the native tree, the path gives a direction at every level.
+  Given `TreeHash.Binds`, [path_binding](HdShrincs/Merkle.lean)
+  shows that a path reaching the original root has the right length
+  and opens the leaf at the position those directions specify.
+- BIP 341 / BIP 360 script trees can be unbalanced and sort their
+  branches without height tags. Under `ScriptHash.Binds`,
+  [script_binding](HdShrincs/P2mr.lean) shows that a script whose
+  control block leads to the original root belongs to that tree.
+
+### Hash-only P2MR
+
+[HashOnly.lean](HdShrincs/HashOnly.lean) uses `leaf_unique` and
+`forgery_reduces` to account for every signature the verifier can
+accept. Each script contains two root slots. Even a disabled slot
+needs a case in the proof.
+
+| Script | Stateful signature | Stateless signature |
 |---|---|---|
-| `HdShrincs/Merkle.lean` | `path_binding` | If the hashes bind an honest tree (`TreeHash.Binds`), a path that recomputes its root has the honest length and opens the honest leaf at the position its directions name. |
-| `HdShrincs/P2mr.lean` | `script_binding` | The same for a BIP 341 / BIP 360 script tree: unbalanced, sorted branches, no heights. If the hashes bind the honest tree (`ScriptHash.Binds`: second-preimage on honest leaf and branch values, and no leaf digest equals a branch digest), a script whose control-block path reaches the honest root is one of the honest leaves. |
-| `HdShrincs/Scheme.lean` | `fast_binding` | Given `P.Binds d`, an accepted fast witness contains a signature that recomputes to the root of an anchor committed in address `d`, on (destination, message). |
-| `HdShrincs/Scheme.lean` | `fb_binding` | Given `P.Binds d`, an accepted fallback witness proves that address's own statement, bound to (destination, message). In lab-v1 the statement is `(salt, y)`. There is no `x`. |
-| `HdShrincs/Scheme.lean` | `forgery_reduces` | Given `hb : P.Binds (W i)` and `hD` (no other index has the same destination), a witness accepted for a fresh (index, message) pair yields a fresh anchor signature or a fresh proof (`Break`). |
-| `HdShrincs/HashOnly.lean` | `leaf_unique`, `forgery_reduces` | The case split for the hash-only P2MR mode. Hypotheses: `hb` (the tree hashes bind the target address), `hsm` (no other input of the signed-message hash reaches a value the signer could have signed for a recorded pair), `hone` (no leaf script of the target address belongs to another address), and the pair is fresh on both paths. Conclusion (`Break`, stated about the submitted witness and the message the verifier computed): a fresh stateful signature under an anchor of that address, or a fresh stateless signature under its stateless key, or a stateless signature that verifies against the disabled slot of an option leaf, or a stateful signature that recomputes to the disabled slot of the fallback leaf. |
-| `HdShrincs/Budget.lean` | `budget`, `shared_anchor` | Pigeonhole only. An injection from `Fin m` into `Fin n` forces `m <= n`. `n + 1` addresses over `n` anchors: two share an anchor. |
-| [Position.lean](HdShrincs/Position.lean) | `positionBij`, `revealed_position` | For a fixed selected anchor, orderings of the pick set correspond exactly to a position and an ordering with that anchor at a reference position. Every position has the same number of orderings. |
-| `HdShrincs/Unlink.lean` | `splitBij`, `real_factors`, `ideal_factors`, `selected_free` | See below. |
-| `HdShrincs/Sizes.lean` | `stateful_first`, `fast_k8`, `fast_k8_overhead`, `fee_bump`, `fallback_total`, `fallback_saving`, `batch_of_4`, `fallback_below_shrincs_stateless`, `sig_w256`, `fast_k8_w256`, `fast_w256_saving`, `p2mr_fast_k8_w256`, `verify_calls_w16`, `verify_calls_w256`, `stateless_sig`, `p2mr_stateless`, `p2mr_stateless_over_proof`, `view_hash_only_1024_64`, `view_hash_only_64_4`, `view_hash_only_1024_4`, `p2mr_third_signature`, `key_script`, `p2mr_fast_k8`, `p2mr_fast_overhead`, `p2mr_fee_bump`, `p2mr_fallback`, `p2mr_fallback_overhead`, `xpub_1024`, `proof_fit` | Byte counts, checked by `decide`: first stateful signature 548, fast witness 679 at K = 8 (83 over 596), fee bump +16, fallback 4,395 (below 5,825), saving of 240 over lab-v0, 4 fallback inputs with a shared proof 6,654, view key 16,433 at 1,024 anchors, CHECKSIGMUX key leaf script 69, P2MR fast witness 753 at K = 8 (497 with w = 256), P2MR hash-only fallback witness 5,886, hash-only view key 1,125 at N = 64 and 16,485 at N = 1,024 (M = 4), third signature of an address 785, proof size formula `3642 + 704n` fits five measured sizes (n = 1, 2, 4, 8, 16). |
+| Option | Fresh signature for a committed anchor | Verifies against the disabled slot |
+| Fallback | Recomputes to the disabled slot | Fresh signature for the address's stateless key |
+
+The conclusion (`Break`) concerns the submitted witness and the
+message the verifier computed. It assumes freshness on both paths
+and three further conditions.
+
+- `hb` binds the tree hashes at the target address.
+- `hsm` rules out another input to the signed-message hash giving
+  a digest the signer could have signed for a recorded pair.
+- `hone` says no other address contains a leaf script from the
+  target address.
+
+### Native format
+
+In [Scheme.lean](HdShrincs/Scheme.lean), `P.Binds d` ties both
+paths to address `d`.
+
+- `fast_binding` shows that the signature on the destination and
+  message recomputes to a committed anchor root.
+- `fb_binding` ties the proof to the address's fallback statement
+  and the same destination and message. In lab-v1 the statement
+  is `(salt, y)`. There is no separate `x`.
+
+For a fresh index and message pair, `forgery_reduces` yields a
+fresh anchor signature or a fresh proof (`Break`). It requires
+`hb : P.Binds (W i)` and `hD`, which rules out another index with
+the same destination.
+
+### How many addresses can use the fast path?
+
+[Budget.lean](HdShrincs/Budget.lean) proves the pigeonhole argument.
+An injection from `Fin m` into `Fin n` requires `m <= n` (`budget`).
+Assign `n + 1` addresses to `n` anchors and two addresses must share
+one (`shared_anchor`).
+
+[Position.lean](HdShrincs/Position.lean) fixes the selected anchor.
+Every ordering of the candidate set corresponds to a position and
+an ordering with that anchor in a reference position (`positionBij`,
+`revealed_position`). So the number of orderings is the same at
+every position.
 
 ### `Unlink.lean` is small
 
-- For a fixed, injective assignment of anchors, the real and ideal transcripts are the same function
-  `view tr` of distinct table coordinates (`real_factors`, `ideal_factors`).
-- Selecting distinct coordinates of a table is a product projection up to a bijection (`splitBij`).
-- It assumes the transcript form. It does not model adaptive queries. The induction in the paper's
-  proof of the unlinkability theorem is on paper only.
+Fix an assignment that gives each address a different anchor.
+[Unlink.lean](HdShrincs/Unlink.lean) shows that the real and ideal
+transcripts compute the same function `view tr` of distinct table
+coordinates (`real_factors`, `ideal_factors`).
+
+Selecting those coordinates amounts to splitting the table into
+the selected entries and everything else. The split is a bijection
+(`splitBij`, `selected_free`). This step assumes the form of the
+transcript. The induction for adaptive queries remains in the paper.
+
+### Which sizes does Lean check?
+
+[Sizes.lean](HdShrincs/Sizes.lean) uses `decide` to check arithmetic
+on the layouts. The native counts below exclude Bitcoin framing.
+The P2MR witnesses include it.
+
+| Quantity | Bytes | Results |
+|---|---:|---|
+| First stateful signature | 548 | `stateful_first`, `sig_w16` |
+| Native fast spend, `K = 8` | 679, up 83 from 596 | `fast_k8`, `fast_k8_overhead` |
+| First fee bump | +16 | `fee_bump`, `p2mr_fee_bump` |
+| Native fallback | 4,395, down 240 from lab-v0 and below 5,825 | `fallback_total`, `fallback_saving`, `fallback_below_shrincs_stateless` |
+| Four native inputs sharing a proof | 6,654 | `batch_of_4` |
+| Native view key, 1,024 anchors | 16,433 | `xpub_1024` |
+| CHECKSIGMUX key script | 69 | `key_script` |
+| First P2MR fast spend, `K = 8` | 753 | `p2mr_fast_k8`, `p2mr_fast_overhead` |
+| Third P2MR fast spend | 785 | `p2mr_third_signature` |
+| P2MR proof fallback | 4,419 | `p2mr_fallback`, `p2mr_fallback_overhead` |
+| Stateless signature and full P2MR fallback witness, respectively | 5,777 and 5,886 | `stateless_sig`, `p2mr_stateless`, `p2mr_stateless_over_proof` |
+| Hash-only view key, 64 or 1,024 anchors with 4 fallback keys | 1,125 or 16,485 | `view_hash_only_64_4`, `view_hash_only_1024_4` |
+| Hash-only view key, 1,024 anchors with 64 fallback keys | 17,445 | `view_hash_only_1024_64` |
+| W256 first signature, native witness and P2MR witness | 292, 423 and 497 | `sig_w256`, `fast_k8_w256`, `fast_w256_saving`, `p2mr_fast_k8_w256` |
+
+`proof_fit` checks `3642 + 704n` against five measured proof sizes
+(`n = 1, 2, 4, 8, 16`). The chain counts for one verification are
+240 and 2,040 (`verify_calls_w16` and `verify_calls_w256`).
 
 ## Shared native fallback proof
 
@@ -45,36 +135,48 @@ The paper's single-input theorems do not establish security for shared proofs.
 
 ## Modelling hypothesis
 
-The hashes bind the target address. This is a second-preimage condition, not global injectivity.
+Each binding assumption fixes one side of the hash comparison to
+a value in the target address. We need second-preimage resistance
+there, without assuming that hashes are injective everywhere.
 
-- `TreeHash.Binds h t` (`Merkle.lean`): no other input hashes to a leaf or node digest of the honest
-  tree `t`, and no leaf digest equals a node digest. One side of every equation is an honest value.
-- `Prims.Binds P d` (`Scheme.lean`): `TreeHash.Binds` for the option tree of `d`, no other `y` gives the fallback
-  leaf of `d`, and no other (salt, option root, fallback leaf) gives its
-  destination.
+- `TreeHash.Binds h t` rules out other inputs that hash to a leaf
+  or node digest of the honest tree `t`. No honest leaf digest can
+  equal a node digest. `ScriptHash.Binds` applies the corresponding
+  conditions to script leaves and sorted branches.
+- `Prims.Binds P d` requires `TreeHash.Binds` for the option tree.
+  It also rules out another `y` giving the same fallback leaf or
+  another triple of salt, option root and fallback leaf giving the
+  same destination.
+- `HashOnly.forgery_reduces` needs `ScriptHash.Binds` for the whole
+  script tree and a similar condition on the signed-message hash
+  (`hsm`). Key generation has to establish `hone` separately.
 
-- `HashOnly.forgery_reduces` uses `ScriptHash.Binds` for the whole script tree, plus the same kind of
-  condition on the signed-message hash (`hsm`). `hone` is a property of key generation, not of the
-  hashes.
-
-The paper calls the failure of this hypothesis the event `Bad` and bounds its probability. Lean
-proves what follows once it holds.
+The paper calls failure of the binding hypothesis `Bad` and bounds
+its probability. Lean proves what follows when the hypothesis holds.
 
 ## What is not formalized
 
-- Any probability or advantage bound, including the bound on `Bad`.
-- The unlinkability hybrids and the adaptive induction. The counting step in the position lemma
-  assumes Rule A has selected a fixed anchor given the set, history, allocation state and coins.
-  It remains a paper argument that the order is uniform conditional on all those data together.
-  The result concerns the first successful spend. Fee bumps reuse its position.
+The distinction matters for privacy. Fix the candidate set, history,
+allocation state and random coins. Under Rule A that fixes the
+chosen anchor, so Lean can count orderings. The paper still has to
+show that the order stays uniform conditional on all those facts
+together. This result concerns the first successful spend. A fee
+bump reuses the same position.
+
+The following work also lies outside the formalization.
+
+- Probability and advantage bounds, including the bound on `Bad`.
+- Privacy hybrids and the induction for adaptive requests.
 - The heuristic lower bound on view key size.
-- The cryptographic assumptions (PRF, anchor signature, proof system, AES-based assumptions).
-- That the Python and C code implement the model. The primitives are abstract in Lean.
-- The Lean node hash carries a height tag and no node index. The prototype also hashes the index.
+- Assumptions about the PRF, anchor signatures, proof system and AES.
+- Correspondence between the model and the Python and C programs.
+  For example, the Lean node hash carries a height tag, while the
+  prototype also hashes the node index.
 
 ## Build
 
-The toolchain is pinned in `lean-toolchain`. With `elan` installed:
+Install `elan` and run these commands from the repository root.
+`lean-toolchain` pins the compiler version.
 
 ```sh
 cd lean

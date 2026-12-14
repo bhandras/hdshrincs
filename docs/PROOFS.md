@@ -1,24 +1,40 @@
 # Which claims have proofs?
 
-The [paper](../paper/hdshrincs.pdf) asks two questions about **one wallet** in a random-oracle model.
+The [paper](../paper/hdshrincs.pdf) studies one wallet in a
+random-oracle model. The two security games give the adversary
+different information.
 
-- **W-UF (unforgeability).** Can someone who knows the view key and can request spends produce an accepted witness for a fresh address-index and message pair?
-- **W-UNL (unlinkability).** Without the view key, can an observer distinguish one wallet from separate wallets for each address, given the information the ideal game deliberately shares?
+- **Unforgeability (W-UF).** Give someone the view key and let
+  them request spends. Can they produce a witness the verifier
+  accepts for a fresh address index and message pair?
+- **Unlinkability (W-UNL).** Keep the view key secret. Can an
+  observer tell whether the addresses came from one wallet or
+  from separate wallets that share only the information the
+  comparison allows?
 
-For hash-only P2MR, W-UF counts a pair as fresh only if the signer has never signed that
-[address index and signature message](SPEC.md#signed-message) together. The message includes
-the sighash type. With `SIGHASH_NONE`, changing only the outputs leaves the message unchanged,
-so the same signature still verifies. The [sighash tests](../tests/test_p2mr.py) show how
-`SIGHASH_ALL` changes the result.
+In either game, a request can depend on previous replies. The
+signer follows the allocation rule and never reuses a one-time key.
+In the quantum model an adversary can query the public hashes in
+superposition. Wallet requests and replies stay classical.
 
-The games allow adaptive queries. The signer follows the allocation rule and never reuses a one-time key.
-The quantum model allows superposition queries to the public hashes. Wallet requests and replies remain classical.
+## What makes a spend fresh?
+
+In hash-only P2MR a spend is fresh if the signer has never signed
+that particular [address index and message](SPEC.md#signed-message)
+together. Two different transactions can have the same signature
+message.
+
+For example, `SIGHASH_NONE` leaves the outputs out of the signed
+message. Change only the outputs and the old signature still
+verifies. That doesn't count as a forgery in this game. The
+[sighash tests](../tests/test_p2mr.py) show how `SIGHASH_ALL`
+changes the result. The message includes the sighash type itself.
 
 ## What to check in the hash-only wallet
 
-Start with the paper's *The hash-only P2MR wallet* and *Comparison with independent
-addresses*. The proof experiment starts in Appendix A. Its assumptions apply only to
-the variants with a proof fallback.
+Start with *The hash-only P2MR wallet* and *Comparison with
+independent addresses* in the paper. Appendix A introduces the
+experimental proof fallback, which has its own assumptions.
 
 | Claim | What the argument assumes | Evidence and limits |
 |---|---|---|
@@ -37,18 +53,24 @@ the variants with a proof fallback.
 | P2MR with proof fallback | Both open for this encoding | Open | Script binding and [three verifier cases](../lean/HdShrincs/ProofLeaf.lean) |
 | Native, shared proof across inputs | Single-input theorems do not cover the batch | Open | Size arithmetic and [ordered opening binding](../lean/HdShrincs/Batch.lean) |
 
-The [Lean inventory](../lean/README.md) lists the statements and their hypotheses.
-The paper gives conditional arguments. No independent human cryptographic review has been reported.
-The [TeX source](../paper/hdshrincs.tex) uses stable labels such as `thm:uf-ho` for the results below.
+The [Lean inventory](../lean/README.md) lists the hypotheses behind
+each machine-checked statement. The paper's arguments are conditional,
+and no independent human cryptographic review has been reported.
+You can find each result in the [TeX source](../paper/hdshrincs.tex)
+by searching for its label, such as `thm:uf-ho`.
 
 ## How to read the proofs
 
 ### 1. Start with the verifier
 
-For hash-only P2MR, read *Security of the hash-only mode* (`thm:uf-ho`).
-First rule out duplicate scripts across addresses and collisions involving leaf, branch or
-signed-message hashes. Then an accepted path opens a committed script. The verifier dispatches
-on signature type, so the proof must cover **four** cases, even though a wallet normally uses two.
+A wallet normally signs statefully for an option and statelessly
+for a fallback. The verifier, however, checks the signature type
+on either leaf. That gives the proof **four cases** to cover.
+
+In *Security of the hash-only mode* (`thm:uf-ho`), first rule out
+duplicate scripts across addresses and collisions involving leaf,
+branch or signed-message hashes. Once those possibilities are
+excluded, an accepted path must open a committed script.
 
 | Opened leaf | Stateful signature | Stateless signature |
 |---|---|---|
@@ -67,62 +89,90 @@ The P2MR proof variant needs its own argument for the actual scripts and signed 
 
 ### 2. Check what the privacy comparison preserves
 
-Read *Security model*, the position lemma (`lem:pos`), then `thm:unl-ho` and `thm:unl-q`.
-The ideal wallets share an allocation scheduler so that refusals remain visible.
-In hash-only mode they also share the stateless keys. A fallback reveals the key used.
-Amounts, timing, transaction structure, address reuse and the choice of path remain visible.
+Suppose two addresses both use fallback key 2. Anyone can see
+the link in their witnesses. The privacy comparison has to let
+an observer see that same link even when separate wallets generated
+the addresses.
 
-**Quantum privacy limit.** Once another spend reveals the key, the estimated cost of
-finding a 16-byte blind is about `2^64` quantum hash queries for one exposed leaf digest,
-or `2^64 / sqrt(u)` for `u` exposed leaf digests under that same key.
-Finding the blind can link addresses. The [paper](../paper/hdshrincs.pdf)
-discusses the cost of a longer blind in `rem:qlevels`.
+That's why the ideal wallets share the stateless keys in hash-only
+mode. They also share an allocation scheduler so that an observer
+can see the same refusals. Amounts, timing, transaction structure,
+address reuse and the choice of path all remain visible.
 
-The proof replaces secret derivations with random functions, then hides unopened leaves
-behind independent digests. Only then can it treat the first revealed position as uniform.
-Rule A lets the signer use the set of candidate indices, occupied indices and fresh randomness.
-A choice based on position or key contents falls outside that argument.
+**Quantum privacy limit.** A fast spend reveals the digest of the
+fallback leaf. If a later spend reveals a candidate fallback key,
+an observer can try to recover the blind that makes the script hash
+match. For a 16-byte blind the estimate is about `2^64` quantum hash
+queries for one exposed digest, or `2^64 / sqrt(u)` for `u` exposed
+digests under that same key. A match can link the addresses.
+The [paper](../paper/hdshrincs.pdf) considers a longer blind in
+`rem:qlevels`.
 
-[Unlink.lean](../lean/HdShrincs/Unlink.lean) checks a projection identity for a fixed,
-injective assignment. [Position.lean](../lean/HdShrincs/Position.lean) checks the counting step for a fixed choice.
-The adaptive argument, joint conditioning needed for the position lemma, oracle replacements,
-probability bounds and quantum analysis remain on paper.
+To follow the argument, read *Security model*, the position lemma
+(`lem:pos`), then `thm:unl-ho` and `thm:unl-q`. The proof replaces
+secret derivations with random functions and hides unopened leaves
+behind independent digests. Only then can it treat the first
+revealed position as uniform.
+
+Rule A matters here. The signer may choose using the set of
+candidate indices, occupied indices and fresh randomness. Choosing
+by position or by key contents falls outside the argument.
+
+[Unlink.lean](../lean/HdShrincs/Unlink.lean) checks a projection
+identity for a fixed, injective assignment.
+[Position.lean](../lean/HdShrincs/Position.lean) counts orderings
+for a fixed choice. The adaptive argument, joint conditioning in
+the position lemma, oracle replacements, probability bounds and
+quantum analysis remain on paper.
 
 ### 3. Check the model against the code
 
-- **Sampling.** After the PRF replacement, the privacy argument assumes uniformly ordered
-  distinct picks and uniform fallback indices. [View.picks](../hdshrincs/pool.py) and
-  [View.key_index](../hdshrincs/hashonly.py) reduce 64-bit draws modulo `N` and `M`.
-  The README's 64 and 4 divide 2⁶⁴. For a modulus of 3, one residue has one more preimage
-  than the others. Applying the same bounds to arbitrary sizes needs an explicit bias
-  term or unbiased sampling. Changing the sampler can change derived addresses.
-- **State.** The signer records assignments and leaf counters in a store before each signature
-  ([state.py](../hdshrincs/state.py)). The proofs assume correct state across signatures. They do
-  not establish crash safety or protection against rollback; [test_state.py](../tests/test_state.py)
-  tests both. With a plain file, only a monotonic counter catches a rollback, and the prototype has
-  no hardware counter behind its hook.
-- **Primitives.** The w = 16 anchor signatures and the stateless signatures are the SHRINCS
-  draft's, made with its reference code. They match the draft's `shrincs_sign` byte for byte and
-  pass its `shrincs_verify`, with pinned vectors ([test_pool.py](../tests/test_pool.py),
-  [test_hashonly.py](../tests/test_hashonly.py)). The w = 256 anchors are this repo's own code.
-  The proof variants also assume properties of the proof system and a nonstandard use of AES with
-  a hidden input. Neither a Lean build nor successful examples establish these assumptions.
-- **Implementation.** No refinement proof connects the Python and C implementations to
-  Lean. For instance, the native node hash includes an index in Python and only a height
-  tag alongside the salt and children in Lean.
+**Sampling.** After replacing the pseudorandom function (PRF),
+the privacy proof assumes uniform ordered draws of distinct
+candidates and uniform fallback indices.
+[View.picks](../hdshrincs/pool.py)
+and [View.key_index](../hdshrincs/hashonly.py) reduce 64-bit draws
+modulo `N` and `M`. Both 64 and 4 in the README divide 2⁶⁴ exactly.
+Try a modulus of 3 and one residue has an extra preimage. Extending
+the bounds to arbitrary sizes needs a bias term or an unbiased
+sampler. Changing the sampler can change derived addresses.
+
+**State.** Before signing, the [store](../hdshrincs/state.py)
+records assignments and leaf counters. The proofs assume this state
+stays correct across signatures. [State tests](../tests/test_state.py)
+exercise crashes and rollbacks separately. A file alone can't detect
+a rollback. The prototype exposes a hook for a monotonic counter
+but supplies no hardware counter.
+
+**Primitives.** For `w = 16` anchors and stateless signatures, the
+prototype uses the draft reference code. The pinned
+[anchor](../tests/test_pool.py) and
+[fallback](../tests/test_hashonly.py) vectors match `shrincs_sign`
+byte for byte and pass `shrincs_verify`.
+The `w = 256` anchors use this repository's own code. Proof variants
+also rely on properties of the proof system and a nonstandard use
+of AES with a hidden input. Passing tests and building Lean leave
+those assumptions open.
+
+**Implementation.** No refinement proof connects Python and C to
+Lean. For example, the native node hash in Lean takes the height,
+salt and children. Python includes the node index too.
 
 ## Open work
 
-1. Give both wallet arguments for P2MR with a proof leaf, or restrict claims to the
-   existing games. Address shared proofs separately, including what a batch reveals.
-2. Formalize the adaptive privacy argument and the probability estimates if stronger
-   machine-checked assurance is needed. The quantum bounds currently rely on paper arguments.
-3. Justify the concrete primitive assumptions and sampling choices. The proof engine's
-   constraint tests and the honest prover's rejection of invalid input leave a separate
-   question about verification against arbitrary provers.
-4. Distinguish the pool limit from a general lower bound. [Budget.lean](../lean/HdShrincs/Budget.lean)
-   proves the pigeonhole result for this allocation. The claim that all comparable hash-only
-   designs need a growing view key remains a heuristic.
+1. Establish both wallet properties for P2MR with a proof leaf.
+   Until then, limit claims to the existing games. Shared proofs
+   need a separate argument for what a batch reveals.
+2. Formalize the adaptive privacy proof and probability estimates.
+   The quantum bounds currently rely on paper arguments.
+3. Justify the primitive assumptions and sampling choices. Tests
+   of the proof constraints and the honest prover's rejection of
+   invalid inputs leave open how the verifier handles arbitrary
+   provers.
+4. Determine whether comparable hash-only designs also need a
+   growing view key. [Budget.lean](../lean/HdShrincs/Budget.lean)
+   proves the pigeonhole result for this allocation rule. The
+   general lower bound remains a heuristic.
 
 The paper's *Method* section and [research archive](research/NOTES.md) document earlier
 model reviews, corrections and remaining review limits.

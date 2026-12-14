@@ -1,8 +1,14 @@
 # Address derivation and spending
 
-The [README](../README.md) uses hash-only P2MR. The [paper](../paper/hdshrincs.pdf)
-also analyzes an experimental native format. The table compares three address formats.
-Changing the fallback changes the commitment and therefore the address.
+The [README wallet](../README.md) gives each address eight ways
+to spend with a small signature and one way to spend without a
+signing record. All nine scripts contribute to the address, so
+changing even the fallback changes where the wallet receives coins.
+
+The prototype has three formats. Start with hash-only P2MR for the
+README example. The other two use an experimental proof for recovery,
+either in a P2MR script or in the [paper's](../paper/hdshrincs.pdf)
+native format.
 
 | Format | View key in bytes | First fast witness | Fallback witness | Fallback mechanism |
 |---|---:|---:|---:|---|
@@ -10,16 +16,20 @@ Changing the fallback changes the commitment and therefore the address.
 | P2MR with proof | `49 + 16N` | 753 B | 4,419 B | Zero-knowledge proof in a script leaf |
 | Native with proof | `49 + 16N` | 683 B | 4,399 B | Zero-knowledge proof in the native format |
 
-All three rows include Bitcoin witness framing, with eight choices and the default
-`w = 16`. Remove the stack count and item length from the native row to get the
-paper's 679 and 4,395 bytes. See [measurements](COSTS.md) and [proof scope](PROOFS.md).
+These [measurements](COSTS.md) include Bitcoin witness framing and
+use eight candidates with `w = 16`. The paper omits the stack count
+and item length in the native format, giving 679 and 4,395 bytes.
+The [proofs](PROOFS.md) also differ across formats.
 
 ## Eight candidate anchors per address
 
-For address index 7, the watch-only wallet derives eight distinct indices into the
-pool of `N` anchors. Each anchor is a small tree of one-time keys. The wallet derives
-a separate 16-byte blind for each candidate from the chain code, address index and
-candidate position. The blind hides the candidate key in the leaf commitment.
+For address 7, the watch-only wallet picks eight distinct anchors
+from a pool of `N`. Each anchor is a small tree of one-time keys.
+Another address may pick some of the same trees.
+
+To keep the same candidate from producing the same leaf hash twice,
+the wallet adds a 16-byte **blind** to each script. It derives the
+blind from the chain code, address index and candidate position.
 
 ```mermaid
 flowchart TD
@@ -32,59 +42,101 @@ flowchart TD
     B --> R
 ```
 
-The signer waits for a spend before assigning an anchor. It chooses uniformly among
-the candidates still free and records the assignment before it signs. Later signatures
-for the same address use the next leaf of that anchor. With depth three, the four
-serialized witnesses are 753, 769, 785 and 785 bytes. The fifth fast attempt raises
-`RuntimeError` because that anchor is exhausted.
+When the signer first spends from address 7, it chooses uniformly
+among the free candidates and records its choice before signing.
+Every subsequent fast spend uses the next leaf of that same anchor.
+At depth three, the four witnesses take 753, 769, 785 and 785 bytes.
 
-For a new address with no free candidate the signer raises `LookupError`. Both cases
-allow an explicit fallback. The prototype has no top-up protocol. Changing `N` in the
-constructor changes key derivation, so increasing it cannot extend an existing pool.
+The caller can explicitly request the fallback after either error.
+
+| Reason the fast path failed | Exception |
+|---|---|
+| A new address has no free candidate | `LookupError` |
+| A fifth signature would exceed the assigned anchor's four leaves | `RuntimeError` |
+
+Increasing `N` won't replenish this pool. The signer uses `N` to
+derive the keys, so a larger pool belongs to a different account.
 
 ## Hash-only P2MR
 
-[hashonly.py](../hdshrincs/hashonly.py) and [p2mr.py](../hdshrincs/p2mr.py) construct
-the scripts. The w = 16 anchor signatures and the stateless signatures are the SHRINCS draft's,
-made with the vendored reference implementation. [stateless.py](../hdshrincs/stateless.py) wraps
-it for the fallback signature (FORS k = 10 trees of height 13, a hypertree of 5 XMSS layers of
-height 9, WOTS-TW with w = 16). A fallback key is `pk_seed || sl_root || zeros(16)`. It is not
-`shrincs_keygen` output, because it has no stateful part, so the wrapper writes out the stateless
-branch of `shrincs_sign`. Verification is the draft's `shrincs_verify`, unchanged. The draft's
-budget for this parameter set is 2^40 signatures per key.
+[hashonly.py](../hdshrincs/hashonly.py) and
+[p2mr.py](../hdshrincs/p2mr.py) build the scripts. Both the W16
+anchor signatures and the stateless signatures use the SHRINCS
+reference implementation.
+
+An ordinary call to `shrincs_keygen` produces a key with two roots.
+For the fallback we need only the stateless one. The
+[wrapper](../hdshrincs/stateless.py) therefore implements the
+stateless branch of `shrincs_sign` directly, using the draft's
+parameters. Verification still calls `shrincs_verify` unchanged.
+
+| Component | Parameters |
+|---|---|
+| FORS | `k = 10` trees of height 13 |
+| Hypertree | 5 XMSS layers of height 9 |
+| WOTS-TW | `w = 16` |
+| Draft signature budget | 2^40 signatures per stateless key |
 
 ### The leaf
 
-Fallback leaf script, 69 bytes, a CHECKSIGMUX leaf (leaf version 0xc2) with the same template as
-an option leaf:
+Both kinds of script use the same 69-byte CHECKSIGMUX template
+(leaf version `0xc2`). The fallback script looks like this.
 
 `<blind_i> OP_DROP <FLAG_SHRINCS || pk_seed_m || stateless_root_m || zeros(16)> OP_CHECKSIG`
 
-- It is a SHRINCS key with the stateful part disabled. The stateful-root slot is the constant
-  `zeros(16)`, as the SHRINCS draft suggests for disabling a component.
-- The per-address blind is pushed and dropped. It is in the leaf hash and used for nothing else.
-- An option leaf is the mirror image: the stateless-root slot is `zeros(16)` and the anchor root is
-  in the stateful-root slot. That zero slot is an HD-SHRINCS extension. The SHRINCS draft describes
-  disabling only the stateful part (`sf_root = zeros(16)`). Its verifier accepts a zero stateless
-  root, but its text does not cover one, and it requires signing keys to be `shrincs_keygen` output,
-  which always has both roots. Here each component has its own key generation. Safety rests on the
-  paper's "Disabled slots" assumption. Whether the draft will support these keys remains open.
-- The wallet has `M` stateless keys. Address `i` uses key `m = uint64be(PRF(C, "slpick", i)[:8]) mod M`.
-  `pk_seed_m = PRF(C, "slseed", m)[:16]`, `blind_i = PRF(C, "slblind", i)[:16]`.
-- View key: `K (1) || C (32) || N (2) || M (2) || N anchor roots || M stateless roots`, which is
-  `37 + 16(N + M)` bytes. No proof root.
-- CHECKSIGMUX assigns no scheme flags yet, so the SHRINCS flag (0x01) is a placeholder, as is the
-  signature's sigops cost. Until a SHRINCS flag is defined and active, CHECKSIGMUX lets any
-  non-empty signature pass for a key with an undefined flag: such a leaf would be anyone-can-spend.
-- The signature is the draft's, over the BIP 342 message with `key_version` set to the flag,
-  followed by a `hash_type` byte. CHECKSIGMUX allows stack elements of up to 6,000 bytes in its
-  leaves, enough for the 5,778-byte stateless signature. The proof leaf of the other P2MR variant
-  keeps leaf version 0xc0 and a hypothetical opcode (`OP_CHECKHDPROOF`).
-- The SHRINCS check accepts either signature kind for the 48-byte key, as the draft's
-  `shrincs_verify` does. First signature byte `0xFF` is stateless: it is checked against the
-  stateless-root slot, with the stateful-root slot prepended to the message. In the fallback leaf
-  that slot is `zeros(16)`, so the stateless signature signs `zeros(16) || sighash`. Any other kind is
-  stateful and is checked against the stateful-root slot.
+The script pushes the blind and immediately drops it. The blind
+affects the leaf hash but leaves the stack unchanged for the
+signature check.
+
+In the fallback key, `pk_seed || sl_root || zeros(16)`, the zero
+root disables stateful signing as the draft suggests. An option
+leaf does the reverse. It carries an anchor root in the stateful
+slot and sets the stateless slot to `zeros(16)`.
+
+**The second case remains open.** The reference verifier accepts
+a zero stateless root, but the draft only describes disabling the
+stateful component (`sf_root = zeros(16)`). It also requires signing
+keys from `shrincs_keygen`. HD-SHRINCS generates the components
+separately and relies on the paper's “Disabled slots” assumption.
+
+#### How the wallet picks a fallback key
+
+The [view key](SPEC.md#1-export-a-view-key) starts with one byte
+for `K`, 32 for `C` and two each for `N` and `M`. Next come the
+anchor roots, then the stateless roots. The entire key takes
+`37 + 16(N + M)` bytes. There's no proof root.
+
+For address `i` the wallet derives three values.
+
+| Value | Derivation |
+|---|---|
+| Index among `M` stateless keys | `m = uint64be(PRF(C, "slpick", i)[:8]) mod M` |
+| Public seed | `pk_seed_m = PRF(C, "slseed", m)[:16]` |
+| Blind | `blind_i = PRF(C, "slblind", i)[:16]` |
+
+#### What the verifier checks
+
+The wallet signs the BIP 342 message with `key_version` set to the
+scheme flag, then appends one `hash_type` byte to the signature.
+The stateless signature plus that byte takes 5,778 bytes, within
+the proposed 6,000-byte limit for CHECKSIGMUX stack elements.
+
+For either 48-byte key, `shrincs_verify` reads the first signature
+byte to decide which root to check.
+
+- `0xFF` selects the stateless root. The verifier prepends the
+  stateful root to the message, so a fallback signs
+  `zeros(16) || sighash`.
+- Other values select the stateful root.
+
+The CHECKSIGMUX draft hasn't assigned scheme flags yet. The lab
+uses `0x01` for SHRINCS and a provisional signature cost. Under
+the draft rules, any non-empty signature passes for an undefined
+flag. **Anyone could spend these outputs** until a SHRINCS flag is
+defined and active.
+
+The other P2MR variant uses leaf version `0xc0` and a hypothetical
+opcode (`OP_CHECKHDPROOF`) for its proof leaf.
 
 ### Spends
 
@@ -93,46 +145,58 @@ an option leaf:
 | Fast | signature 548 and `hash_type`, script 69, control block 129 | 753 (497 with w = 256) |
 | Fallback | stateless signature 5,777 and `hash_type`, script 69, control block 33 | 5,886 |
 
-- Both P2MR variants use the same fast witness layout.
-- The fallback spend needs no signing state. It works for a signer restored from seed and for an
-  address whose anchors are all used.
+Both P2MR variants have the same fast witness layout. In the
+hash-only wallet, the fallback works even when the signer has lost
+its state or the address has no available anchor.
 
 ## What a fallback reveals
 
-A hash-only fallback exposes the public seed and root of one of `M` stateless keys.
-A repeated key links spends across different addresses. For `F` distinct addresses
-chosen independently of earlier spends and uniformly assigned keys, the expected
-number of linked pairs is `F(F-1)/(2M)`. For ten addresses this is 11.25 pairs with
-four keys, or about 0.70 with 64 keys. Each extra key adds 16 bytes to the view key.
+A hash-only fallback reveals the public seed and root of one of
+`M` stateless keys. If two addresses reveal the same key, anyone
+can link the spends.
 
-A proof fallback hides the shared authority. This needs an extra verifier and stronger
-assumptions. Only the single-input native format has a paper privacy argument for
-that fallback. See [proof coverage](PROOFS.md) for what changes with P2MR.
+Take ten distinct addresses that all fall back. With four stateless
+keys, expect 11.25 linked pairs among the 45 possible pairs. With
+64 keys the expectation drops to about 0.70. Each extra key adds
+16 bytes to the view key.
+
+More generally, for `F` distinct addresses the expected number of
+linked pairs is `F(F-1)/(2M)`. This assumes independent, uniform key
+assignments and addresses chosen independently of earlier spends.
+
+A proof can hide the shared fallback authority, at the cost of
+another verifier and stronger assumptions. The paper's privacy
+argument for this fallback covers only the single-input native
+format. See [proof coverage](PROOFS.md) for the limits on P2MR.
 
 ## Native proof construction
 
-The following steps use the native byte counts before Bitcoin framing. The P2MR proof
-variant instead commits to a proof script and signs a leaf-specific digest.
-[The lab reference](LAB.md) gives both encodings.
-
-Parameters: pool size `N`, choices per address `K` (power of two), anchor depth `d`.
+The native format uses a pool of `N` anchors of depth `d` and gives
+each address `K` choices, where `K` is a power of two. The sizes
+below exclude Bitcoin framing. In the P2MR proof variant the wallet
+commits to a proof script and signs a digest specific to that leaf.
+The [lab reference](LAB.md) gives both encodings.
 
 ### 1. View key
 
-The view key holds `K`, a 32-byte chain code `C`, a 16-byte fallback root `R`, and `N` anchor roots
-of 16 bytes each. An anchor is the stateful part of SHRINCS on its own: a small unbalanced tree of
-WOTS+C leaves, built and signed with the SHRINCS reference code. Anchor secrets and the fallback
-authority `a` stay with the signer. `R = F(c, a)` with `F(k, v) = AES128_k(v) XOR v` and `c` a
-public constant.
+The signer keeps the anchor secrets and the fallback authority `a`.
+It publishes `K`, a 32-byte chain code `C`, a 16-byte fallback root
+`R` and `N` anchor roots of 16 bytes each.
+
+Each anchor is the stateful part of SHRINCS, a small unbalanced tree
+of WOTS+C leaves built and signed with the reference code. To get
+the fallback root, compute `R = F(c, a)` with public constant `c`
+and `F(k, v) = AES128_k(v) XOR v`.
 
 ### 2. Address derivation
 
-For address `i`, the view key holder computes:
+The watch-only wallet uses `PRF(C, ...)` to derive a salt and `K`
+distinct pool indices for address `i`. It blinds each selected anchor
+root in a separate option leaf and computes a fallback leaf from
+`y_i = F(salt_i, R)`.
 
-- a salt and `K` distinct pool indices from `PRF(C, ...)`
-- one option leaf per index, each hiding its anchor root behind a blind
-- a fallback leaf from `y_i = F(salt_i, R)`
-- the destination: a hash of the salt, the Merkle root of the `K` option leaves, and the fallback leaf
+Hashing the salt, the option tree root and the fallback leaf gives
+the destination. The signer can stay offline throughout.
 
 ```mermaid
 flowchart TD
@@ -149,38 +213,40 @@ flowchart TD
     FB[fallback leaf: s_i, y_i] --> D
 ```
 
-No signer is needed. Byte-level steps are in `LAB.md`.
-
 ### 3. Fast spend (679 bytes at K = 8)
 
-1. The signer picks the anchor by Rule A: a function of the set of pick indices of the address, the
-   set of anchors already assigned, and fresh coins. Never by leaf position (leaks pool occupancy)
-   and never by anchor contents (orders the revealed seeds). The prototype picks uniformly among
-   the unassigned picks.
-2. It signs `D_i || message` with that anchor's next leaf.
-3. The witness carries the position `j`, the salt, the anchor seed, the blind, the anchor root, the
-   signature, the Merkle siblings and the fallback leaf.
-4. The verifier rebuilds the leaf from the sent root, folds the path and compares with `D_i`. Then
-   it checks the signature with the draft's `shrincs_verify` for the key
-   `pk_seed || zeros(16) || root`. The root must be sent: the draft's message hash takes it as an
-   input.
+1. Choose an anchor under **Rule A**. The choice may depend only on
+   the set of candidate indices, the set of assigned anchors and
+   fresh randomness. Choosing by position can reveal pool occupancy.
+   Choosing by key contents can bias the order of revealed seeds.
+   The prototype samples uniformly among free candidates.
+2. Sign `D_i || message` with the anchor's next leaf.
+3. Send the position `j`, salt, anchor seed, blind, anchor root,
+   signature, Merkle siblings and fallback leaf in the witness.
 
-The verifier needs no view key, no pool and no index.
+The verifier rebuilds the leaf, follows the path and checks the
+result against `D_i`. It then calls `shrincs_verify` with the key
+`pk_seed || zeros(16) || root`. The witness has to carry the root
+because the draft uses it in the message hash. The verifier needs
+no view key, pool or address index.
 
 ### 4. Fallback spend (4,395 bytes)
 
-1. The signer opens the fallback leaf: salt, `y_i` and the option root (49 bytes).
-2. It attaches a non-interactive proof that it knows `a` with `y = F(salt, F(c, a))`. The destination and
-   message are absorbed into the proof transcript.
-3. The verifier checks the opening against `D_i`, then the proof.
+The signer opens the fallback leaf with the salt, `y_i` and the
+option root (49 bytes). It proves knowledge of `a` satisfying
+`y = F(salt, F(c, a))` without using any signing state. The proof
+transcript includes both destination and message.
 
-No signing state is used. The prototype proof is VOLE-in-the-Head (FAEST v3, EM-128s parameters) via
-libtalos_voleith. The proof is 4,346 bytes. The size formula is `3642 + 704n` for `n` inputs sharing one proof.
+The verifier checks the opening against `D_i` before checking the
+proof. For one input the non-interactive proof takes 4,346 bytes.
+The prototype uses libtalos_voleith's VOLE-in-the-Head implementation
+with FAEST v3, EM-128s parameters.
 
 #### Shared proof for several inputs
 
-`Signer.spend_fallback_batch(indices, msg)` returns `n` openings and one proof. The cost is
-`49n + 3642 + 704n` bytes.
+`Signer.spend_fallback_batch(indices, msg)` returns `n` openings and
+one proof. The proof takes `3642 + 704n` bytes. With the openings,
+the total comes to `49n + 3642 + 704n` bytes.
 
 | Inputs | Shared proof | Separate spends |
 |---:|---:|---:|
