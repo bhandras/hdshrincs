@@ -1,17 +1,32 @@
 # HD-SHRINCS research log
 
-> Historical experiments and review notes follow in chronological order. Early sizes, file
-> names and proof claims refer to earlier versions. For the current design see the
-> [guide](../DESIGN.md), [measurements](../COSTS.md) and [proof coverage](../PROOFS.md).
-> The [codex directory](codex/) keeps the original prompts, reports and simulation code.
+These notes follow the experiments of 2026-12-13 in the order
+they happened. Early entries use “xpub” for what we now call the
+view key. Sizes, scripts and proof claims describe the version
+under discussion at the time.
 
-"The gist" below means an earlier private prototype from the same line of work. Its `hidden/` circuit is `hdshrincs/zk/proof.c` here.
+**For the current wallet**, see the [design](../DESIGN.md),
+[measurements](../COSTS.md) and [proof coverage](../PROOFS.md).
+The [archive](codex/) keeps the original prompts, reports and
+simulation code.
 
-Research note, 2026-12-13. Continues the gist handoff. Text outside the Result table and the last entries describes lab-v0 (fallback 4,635 B, statement `(x, y)`). See the lab-v1 entry at the end. Experimental, unaudited, synthetic keys only.
+The starting point was a private prototype referred to here as
+“the gist”. Its `hidden/` circuit became `hdshrincs/zk/proof.c`.
+Most of the opening note describes lab-v0, which used a statement
+`(x, y)` and a 4,635-byte fallback. The result table includes the
+later lab-v1 measurement. Both versions used synthetic keys and
+were unaudited.
 
 ## Result
 
-Combine two things the earlier thread already had, each fixing the other's weakness.
+The gist had two ways to spend. Its `privacy/` experiment gave
+small signatures but needed a fresh tree for each address that
+spent privately. The `hidden/` experiment could keep spending
+without a pool, at the cost of a proof on every spend.
+
+The first version of HD-SHRINCS combined them. It used the trees
+while they were available and paid for a proof only when an address
+ran out of choices or the signer lost its state.
 
 | | xpub | Normal spend | Fallback spend | Unlinkable spends |
 |---|---:|---:|---:|---|
@@ -22,14 +37,24 @@ Combine two things the earlier thread already had, each fixing the other's weakn
 | Gist `privacy/`, N = 1024 | 32,800 B | 1,062 B | 6,178 B | 1,024 |
 | **This note, K = 8** | **49 + 16N B** | **663 B** | **4,395 B** | **at most N addresses fast, then fallback** |
 
-- Normal spend is 67 B over plain SHRINCS (+11%). It does not grow with N.
-- Fallback is smaller than SHRINCS's own stateless fallback (5,777 B) and is unlinkable and stateless.
-- Both numbers are measured end to end by the prototype here. The fallback is 49 B of opening plus a 4,346 B proof from the gist's circuit, modified (lab-v1, see the entry "Shrinking the fallback proof, step 1"; lab-v0 was 65 B plus 4,570 B) (`hdshrincs/zk/proof.c`, direct mode, 1 input), bound to the address and the transaction digest. Prove and verify each take about 50 to 70 ms on this Mac, through Python.
-- The fallback is not a per-spend cost. It is used only when an address has no unused anchor, or after a seed-only restore.
+At `K = 8` the normal spend added 67 bytes (11%) to plain SHRINCS.
+That overhead stayed fixed as the pool grew. In lab-v1 the fallback
+took 4,395 bytes, less than the 5,777-byte SHRINCS stateless
+signature alone. The goal was to keep fallback spends unlinkable
+without relying on signing state.
+
+The prototype measured both paths end to end. In direct mode,
+`hdshrincs/zk/proof.c` produced a 4,346-byte proof for one input,
+bound to the address and transaction digest. The opening added
+49 bytes. The earlier lab-v0 numbers were 4,570 and 65 bytes.
+Proving and verifying each took about 50 to 70 ms through Python
+on the Mac used for the experiment.
 
 ## Why two paths
 
-There are two floors. Neither path alone gets under both.
+The two approaches ran into different limits. The hash-only design
+put the cost in the view key. A zero-knowledge proof put it in
+every witness.
 
 **Hash-only floor: about 16 B of xpub per unlinkable spend.**
 Jonas Nick's objection to NAEST + SHRINCS stateful is the same fact: only the signer can compute a fresh stateful public key. So the viewer must be handed each fresh root in advance. A root revealed twice links the two spends, because every node recomputes it during verification.
@@ -46,17 +71,27 @@ Codex reconstructed the gist's proof sizes exactly from the FAEST v3 formula (`d
 - Measured: `3,690 + 880·n` bytes for n inputs. Fixed part is 2,586 B of body plus a 48 B library header. 1,648 B of that is GGM tree openings.
 - No published transparent post-quantum proof gets this relation under 2 KB. Zero-witness intercepts: 2,311 B (VOLEitH, degree 2), 2,292 B (TCitH).
 
-So: hash-only is small but budgeted by xpub size. ZK has no pool budget but costs 2.6 to 4.6 KB. Use hash-only for the common case and ZK when the budget runs out or state is lost.
+That left a practical choice for this experiment. Spend from the
+pool whenever possible and reserve the 2.6 to 4.6 KB proof for
+recovery or a shortage of anchors.
 
 ## Scheme
 
-Signer secrets per account: chain code `C` (32 B), authority `a` (16 B), one secret per anchor.
+The account used a 32-byte chain code `C`, a 16-byte fallback
+authority `a` and one secret per anchor. The viewer received `C`
+as part of the xpub.
 
-**Anchor.** A small independent unbalanced XMSS tree, the SHRINCS stateful part on its own. Depth 3 gives 4 signatures (first spend plus 3 fee bumps). Its root is 16 B. Its `pkseed = PRF(C, pkseed, t)[:16]` for anchor index `t`.
+**Anchor.** Each entry was an independent unbalanced XMSS tree
+using the stateful part of SHRINCS. Depth 3 gave four signatures,
+enough for one spend and three fee bumps. Each root took 16 bytes.
+For anchor `t` the public seed was `pkseed = PRF(C, pkseed, t)[:16]`.
 
-**xpub.** `K ‖ C ‖ R ‖ T_0 … T_{N-1}`. `R = F(c, a)` is the fallback root. `T_a` are anchor roots. 49 + 16N bytes.
+**xpub.** The layout `K ‖ C ‖ R ‖ T_0 … T_{N-1}` took `49 + 16N`
+bytes. Here `R = F(c, a)` was the fallback root and the `T_a`
+values were the anchor roots.
 
-**Address i** (viewer alone, K + 2 PRF calls and about 2K hashes):
+**Address i.** The original estimate for the viewer was K + 2 PRF
+calls and about 2K hashes.
 
 ```text
 salt      = PRF(C, salt, i)                      16 B, revealed at spend
@@ -67,42 +102,74 @@ fb_leaf   = H16(salt, x, y)
 D_i       = SHA256(salt ‖ MerkleRoot16(leaf_0..leaf_{K-1}) ‖ fb_leaf)     32 B
 ```
 
-**Fast spend** (663 B at K = 8): mode, j, levels (3) ‖ salt, pkseed, blind (48) ‖ stateful signature on `D_i ‖ tx` (548, +16 per fee bump) ‖ log2 K siblings and fb_leaf (64).
-Verifier recomputes the anchor root from the signature, then the leaf, then the path, and compares with `D_i`. It needs no pool and no index.
+**Fast spend (663 B at K = 8).** The witness began with the mode,
+position `j` and number of levels (3 bytes), then the salt, public
+seed and blind (48 bytes). A stateful signature on `D_i ‖ tx` took
+548 bytes for the first spend, followed by 64 bytes for the
+`log2 K` siblings and fallback leaf.
 
-**Fallback spend** (4,635 B): salt, x, y, option root (65) ‖ proof of knowledge of `a` with `R = F(c, a)` and `y = F(x, R)`, bound to the tx digest (4,570). `F(k, v) = AES_k(v) ⊕ v` with public key, as in the gist's `hidden/proof.c`. The proof is the signature. No SHRINCS key or signature is needed on this path.
+In this version the verifier could reconstruct the anchor root
+from the signature. It then rebuilt the leaf, followed the path
+and checked against `D_i` without the pool or index.
 
-**Why spends do not link.**
+**Fallback spend (4,635 B).** The salt, `x`, `y` and option root
+took 65 bytes. The other 4,570 bytes proved knowledge of `a`
+satisfying `R = F(c, a)` and `y = F(x, R)`, bound to the transaction
+digest. As in the gist's `hidden/proof.c`, the public key `k`
+defined `F(k, v) = AES_k(v) ⊕ v`. The proof itself authorized the
+spend, so this path needed no SHRINCS signature or key.
+
+**The original privacy argument.**
 
 - Each fast spend reveals one anchor root, used for one address only.
 - Unopened options are hidden behind per-leaf blinds, so a root seen in one spend cannot be tested against another address.
 - The fallback reveals `(x, y)` only. `R` stays inside the proof.
 - Same-transaction inputs are already linked. Nothing here changes that.
 
-**Why K choices instead of all N.** The gist's `privacy/` design committed every address to all N trees. That costs 32·log2(2N) B per spend. K = 8 random picks cost 64 B flat and still use most of the pool (next section).
+**Why pick K anchors?** The gist's `privacy/` design committed
+each address to all N trees, costing 32·log2(2N) bytes per spend.
+Eight random choices kept this part of the witness at 64 bytes
+while still allowing most of the pool to be used.
 
 ## Pool sizing
 
-Codex simulation, 1,024 trials per cell, N in {256, 1024, 4096} (`docs/research/codex/alloc-answer.md`, `docs/research/codex/simulate.py`). Fraction of spends forced to the fallback, K = 8, N = 1024:
+The [simulation](codex/alloc-answer.md) ran 1,024 trials per cell
+for N in {256, 1024, 4096}. The table shows the fraction of spends
+forced to fall back with K = 8 and N = 1024. Load counts requests
+divided by pool size, including requests that fell back. The
+[simulation code](codex/simulate.py) compares online selection with
+matching over known outputs.
 
-| Pool used | No lookahead, random free pick | All UTXOs known, matching |
+| Load | No lookahead, random free pick | All UTXOs known, matching |
 |---:|---:|---:|
 | 50% | 0.04% | 0.00% |
 | 80% | 1.7% | 0.003% |
 | 90% | 4.0% | 0.009% |
 | 100% | 7.7% | 0.03% |
 
-- K = 3 is enough if the wallet plans with a matching over its known UTXOs. K = 6 is the minimum with no lookahead for "under 5% fallbacks at 80% use". K = 8 has margin either way and costs 16 B over K = 4.
-- Closed form with no lookahead: `du/dα = 1 − u^K`.
-- Sharing one anchor across inputs of one transaction almost never works at small K (needs a common pick). Not worth designing for.
+With all UTXOs known, matching made K = 3 sufficient in the
+experiment. Without lookahead we needed at least K = 6 to keep
+fallbacks under 5% at 80% load. K = 8 left some margin for 16
+extra bytes over K = 4.
 
-Expected witness at 80% pool use, K = 8, no lookahead: `0.983·663 + 0.017·4,635 ≈ 730 B`.
+Without lookahead, the model gave `du/dα = 1 − u^K`. At 80% load
+and K = 8, the expected lab-v0 witness size was
+`0.983·663 + 0.017·4,635 ≈ 730 B`. Sharing an anchor across inputs
+of one transaction rarely helped because the inputs needed a
+common candidate.
 
-**Top-up.** The signer is present at every spend, so it can hand the viewer new anchors then. Addresses derived before a top-up keep their old picks. So N only has to cover addresses issued between two signer contacts that will be spent. Example sizes: 256 anchors = 4.1 KB, 1,024 = 16.4 KB, 4,096 = 65.6 KB.
+**An early top-up idea.** We considered sending fresh anchors at
+each signing session while keeping the old choices for addresses
+already issued. That would have let us size the pool for the gap
+between sessions. The examples used 256 anchors (4.1 KB), 1,024
+(16.4 KB) and 4,096 (65.6 KB). The [current design](../SPEC.md)
+binds the pool size into key derivation, so increasing it creates
+a different account.
 
 ## Shrinking the fallback
 
-From `docs/research/codex/zk-answer.md`. Only the first row is measured.
+Only the first row came from a measurement. The others were
+[projections](codex/zk-answer.md) for the next experiment.
 
 | Option | 1 input | Per extra input | Added assumption | Status |
 |---|---:|---:|---|---|
@@ -187,7 +254,9 @@ Four `codex exec` runs with `gpt-6.3-astra`, high effort. No refusals. Prompts a
 
 ## 2026-12-13: Shrinking the fallback proof, step 1
 
-Format lab-v1. One input, witness bytes:
+Moving to lab-v1 saved 240 witness bytes on a single input.
+The smaller opening accounted for 16 bytes and the proof for
+the other 224.
 
 | | lab-v0 | lab-v1 |
 |---|---:|---:|
@@ -195,9 +264,7 @@ Format lab-v1. One input, witness bytes:
 | Proof | 4,570 | 4,346 |
 | Fallback witness | 4,635 | 4,395 |
 
-Saving: 240 bytes.
-
-Three changes:
+Three changes accounted for the difference.
 
 - The outer AES no longer commits its round-10 state. Its ciphertext is `y ^ R`, affine in a public value and in committed wires, so the last round pair is checked against that expression. Proof witness is 160 bytes for one input (was 176). Saves 11 x 16 = 176 bytes.
 - The 48-byte library header is not sent. The verifier rebuilds it from the circuit and the parameter set. Saves 48 bytes.
@@ -358,12 +425,16 @@ About 16 times more per signature byte.
 
 ## 2026-12-13: hash-only fallback, built
 
-`hdshrincs/hashonly.py` and `hdshrincs/stateless.py`. Tests: `tests/test_hashonly.py`. Example:
-`examples/06_hash_only.py`. Layout: `docs/LAB.md`, "Hash-only mode on P2MR".
+This experiment kept the shape of the P2MR tree and replaced the
+proof leaf with a SHRINCS key. The new fallback changed the address
+but removed AES and the proof opcode. At this stage the design still
+assumed a hypothetical `OP_CHECKSHRINCS` opcode alongside P2MR.
 
-**Design.** The same P2MR addresses. The fallback leaf is a SHRINCS key instead of a proof leaf. The
-only consensus pieces are P2MR and one SHRINCS signature opcode (`OP_CHECKSHRINCS`, hypothetical). No
-proof, no AES, no second opcode.
+The implementation lived in `hdshrincs/hashonly.py` and
+`hdshrincs/stateless.py`, with `tests/test_hashonly.py` and
+`examples/06_hash_only.py`. The
+[lab reference](../LAB.md#hash-only-mode-on-p2mr)
+describes the later encoding.
 
 - Fallback leaf: `0x30 || pk_seed_m || stateless_root_m || blind_i || OP_CHECKSHRINCS`, 50 bytes, the
   template of an option leaf. It is a SHRINCS key with the stateful part disabled: the blind sits in
@@ -483,12 +554,15 @@ by line.
 
 ## 2026-12-13: blind moved out of the root slots
 
-Fixes the multi-target search found in the entry above. Source: `hdshrincs/p2mr.py`
-(`key_script`, `parse_key_script`), `hdshrincs/hashonly.py`.
+The previous experiment put each blind in an unused root slot
+of the 48-byte key. That gave a search many possible targets.
+Moving the blind into the script let every leaf use the same
+constant, `zeros(16)`, in its disabled slot.
 
-Before: the blind sat in the unused root slot of the 48-byte key.
-Now: `<blind> OP_DROP <pk_seed || sl_root || sf_root> OP_CHECKSHRINCS`, 68 bytes, with the unused
-slot set to `zeros(16)`.
+At this stage the script took 68 bytes and read
+`<blind> OP_DROP <pk_seed || sl_root || sf_root> OP_CHECKSHRINCS`.
+The changes were in `hdshrincs/p2mr.py` (`key_script` and
+`parse_key_script`) and `hdshrincs/hashonly.py`.
 
 - Option leaf: `sl_root = zeros(16)`, `sf_root` = anchor root.
 - Hash-only fallback leaf: `sl_root` = stateless root, `sf_root = zeros(16)`.
@@ -561,14 +635,18 @@ types for symbolic values was not taken; the types are already abstract.
 
 ## 2026-12-13: hash-only theorems for a quantum adversary
 
-Paper section "Quantum adversaries". Files: `docs/research/codex/qrom-prompt.md`, `qrom-answer.md`
-(independent derivation), `referee-qrom-prompt.md`, `referee-qrom-answer.md` (referee pass).
+For the paper's “Quantum adversaries” section, I worked out the
+proofs and then asked Astra 6.3 (high) to start from the classical
+section without seeing my draft. The
+[independent derivation](codex/qrom-answer.md)
+used the same structure and gave the same three bounds up to
+constants. A [referee pass](codex/referee-qrom-answer.md) followed
+on the written section. The archive includes both the
+[derivation prompt](codex/qrom-prompt.md) and the
+[review prompt](codex/referee-qrom-prompt.md).
 
-Method. I worked out the proofs. Astra 6.3 (high) got the classical section and was asked to lift
-it on its own, without my draft. Same structure, same three bounds up to constants. It then
-refereed the written section.
-
-Results, adversary with superposition access to all hashes, classical wallet interaction:
+The adversary could query all hashes in superposition while its
+interactions with the wallet stayed classical.
 
 - W-UF: `Adv_sig + Adv_sl + Adv_slot + Adv_prf + (I(K+1))^2 / 2^129 + Coll_256(q)`.
   `Coll_n(q) = (2e sqrt(10) (q+1)^1.5 + sqrt(2))^2 / 2^n <= 347 (q+1)^3 / 2^n`.
