@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 420" role="img">
+<title>Witness bytes per input for a plain SHRINCS key, an HD-SHRINCS fast spend and a fallback</title>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6b80"/></marker></defs>
+<rect width="840" height="420" fill="white"/>
+<g font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<text x="24" y="30" font-size="16" fill="#24354c" font-weight="bold">Witness bytes per input</text>
+<path d="M250.0 48L250.0 170" stroke="#dbe2ea" stroke-width="1" fill="none"/>
+<text x="250.0" y="186" font-size="12" fill="#5b6b80" text-anchor="middle">0</text>
+<path d="M416.66666666666663 48L416.66666666666663 170" stroke="#dbe2ea" stroke-width="1" fill="none"/>
+<text x="416.66666666666663" y="186" font-size="12" fill="#5b6b80" text-anchor="middle">2,000</text>
+<path d="M583.3333333333333 48L583.3333333333333 170" stroke="#dbe2ea" stroke-width="1" fill="none"/>
+<text x="583.3333333333333" y="186" font-size="12" fill="#5b6b80" text-anchor="middle">4,000</text>
+<path d="M750.0 48L750.0 170" stroke="#dbe2ea" stroke-width="1" fill="none"/>
+<text x="750.0" y="186" font-size="12" fill="#5b6b80" text-anchor="middle">6,000</text>
+<text x="238" y="75" font-size="14" fill="#24354c" text-anchor="end">Plain SHRINCS key (estimate)</text>
+<path d="M250 58h46.6a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-46.6z" fill="#00967a"/>
+<text x="308.5833333333333" y="75" font-size="14" fill="#24354c" font-weight="bold">607</text>
+<text x="238" y="113" font-size="14" fill="#24354c" text-anchor="end">HD-SHRINCS, fast spend</text>
+<path d="M250 96h58.8a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-58.8z" fill="#00967a"/>
+<text x="320.75" y="113" font-size="14" fill="#24354c" font-weight="bold">753</text>
+<text x="238" y="151" font-size="14" fill="#24354c" text-anchor="end">HD-SHRINCS, fallback</text>
+<path d="M250 134h486.5a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-486.5z" fill="#994414"/>
+<text x="748.5" y="151" font-size="14" fill="#24354c" font-weight="bold">5,886</text>
+<rect x="250" y="198" width="12" height="12" rx="2" fill="#00967a"/>
+<text x="268" y="209" font-size="13" fill="#5b6b80">stateful signature</text>
+<rect x="420" y="198" width="12" height="12" rx="2" fill="#994414"/>
+<text x="438" y="209" font-size="13" fill="#5b6b80">stateless signature</text>
+<path d="M24 232L816 232" stroke="#dbe2ea" stroke-width="1" fill="none"/>
+<text x="24" y="262" font-size="16" fill="#24354c" font-weight="bold">Where the 146 extra bytes of a fast spend go</text>
+<path d="M250.0 280L250.0 356" stroke="#dbe2ea" stroke-width="1" fill="none"/>
+<text x="250.0" y="372" font-size="12" fill="#5b6b80" text-anchor="middle">0</text>
+<path d="M375.0 280L375.0 356" stroke="#dbe2ea" stroke-width="1" fill="none"/>
+<text x="375.0" y="372" font-size="12" fill="#5b6b80" text-anchor="middle">200</text>
+<path d="M500.0 280L500.0 356" stroke="#dbe2ea" stroke-width="1" fill="none"/>
+<text x="500.0" y="372" font-size="12" fill="#5b6b80" text-anchor="middle">400</text>
+<path d="M625.0 280L625.0 356" stroke="#dbe2ea" stroke-width="1" fill="none"/>
+<text x="625.0" y="372" font-size="12" fill="#5b6b80" text-anchor="middle">600</text>
+<path d="M750.0 280L750.0 356" stroke="#dbe2ea" stroke-width="1" fill="none"/>
+<text x="750.0" y="372" font-size="12" fill="#5b6b80" text-anchor="middle">800</text>
+<text x="238" y="307" font-size="14" fill="#24354c" text-anchor="end">Plain SHRINCS key</text>
+<path d="M250 290h375.4a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-375.4z" fill="#00967a"/>
+<text x="637.375" y="307" font-size="14" fill="#24354c" font-weight="bold">607</text>
+<text x="238" y="341" font-size="14" fill="#24354c" text-anchor="end">HD-SHRINCS, fast spend</text>
+<rect x="250" y="324" width="378.4" height="24" rx="0" fill="#00967a"/>
+<rect x="630.4" y="324" width="78.0" height="24" rx="0" fill="#7441ae"/>
+<path d="M710.4 324h7.2a4 4 0 0 1 4 4v16a4 4 0 0 1 -4 4h-7.2z" fill="#257de0"/>
+<text x="729.625" y="341" font-size="14" fill="#24354c" font-weight="bold">753</text>
+<rect x="24" y="387" width="12" height="12" rx="2" fill="#00967a"/>
+<text x="42" y="398" font-size="13" fill="#5b6b80">same as a plain key, 607 B</text>
+<rect x="270" y="387" width="12" height="12" rx="2" fill="#7441ae"/>
+<text x="288" y="398" font-size="13" fill="#5b6b80">4 more Merkle path hashes, 128 B</text>
+<rect x="560" y="387" width="12" height="12" rx="2" fill="#257de0"/>
+<text x="578" y="398" font-size="13" fill="#5b6b80">blind in the script, 18 B</text>
+</g>
+</svg>

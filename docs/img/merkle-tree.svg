@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 408" role="img">
+<title>A lopsided Merkle tree over four one-time keys. The root is the public key</title>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6b80"/></marker></defs>
+<rect width="840" height="408" fill="white"/>
+<g font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<text x="24" y="30" font-size="16" fill="#24354c" font-weight="bold">Four one-time keys under one 16-byte root</text>
+<path d="M250 84L140 164" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
+<path d="M250 84L350 164" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
+<path d="M350 164L240 244" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
+<path d="M350 164L450 244" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
+<path d="M450 244L340 324" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
+<path d="M450 244L560 324" stroke="#9aa8ba" stroke-width="1.5" fill="none"/>
+<path d="M250 84L140 164" stroke="#00967a" stroke-width="3" fill="none"/>
+<rect x="175.0" y="64.0" width="150" height="40" rx="6" fill="white" stroke="#24354c" stroke-width="2"/>
+<text x="250" y="82" font-size="13" fill="#24354c" text-anchor="middle" font-weight="bold">root = public key</text>
+<text x="250" y="98" font-size="11" fill="#5b6b80" text-anchor="middle">16 bytes</text>
+<rect x="312.0" y="147.0" width="76" height="34" rx="6" fill="#dfecfb" stroke="#257de0" stroke-width="2"/>
+<text x="350" y="169" font-size="13" fill="#24354c" text-anchor="middle">hash</text>
+<rect x="412.0" y="227.0" width="76" height="34" rx="6" fill="#f4f6f9" stroke="#9aa8ba" stroke-width="1.5"/>
+<text x="450" y="249" font-size="13" fill="#24354c" text-anchor="middle">hash</text>
+<rect x="78.0" y="143.0" width="124" height="42" rx="6" fill="#00967a" stroke="#00967a" stroke-width="1.5"/>
+<text x="140" y="162" font-size="13" fill="white" text-anchor="middle" font-weight="bold">one-time key 1</text>
+<text x="140" y="178" font-size="11" fill="white" text-anchor="middle">used first</text>
+<rect x="178.0" y="223.0" width="124" height="42" rx="6" fill="#f4f6f9" stroke="#9aa8ba" stroke-width="1.5"/>
+<text x="240" y="249" font-size="13" fill="#24354c" text-anchor="middle">one-time key 2</text>
+<rect x="278.0" y="303.0" width="124" height="42" rx="6" fill="#f4f6f9" stroke="#9aa8ba" stroke-width="1.5"/>
+<text x="340" y="329" font-size="13" fill="#24354c" text-anchor="middle">one-time key 3</text>
+<rect x="498.0" y="303.0" width="124" height="42" rx="6" fill="#f4f6f9" stroke="#9aa8ba" stroke-width="1.5"/>
+<text x="560" y="329" font-size="13" fill="#24354c" text-anchor="middle">one-time key 4</text>
+<text x="398" y="160" font-size="12" fill="#24354c">sent with the</text>
+<text x="398" y="176" font-size="12" fill="#24354c">first signature</text>
+<rect x="632" y="60" width="192" height="176" rx="8" fill="white" stroke="#dbe2ea" stroke-width="1.5"/>
+<text x="648" y="86" font-size="13" fill="#5b6b80">Signature</text>
+<text x="808" y="86" font-size="13" fill="#5b6b80" text-anchor="end">Bytes</text>
+<path d="M648 96L808 96" stroke="#dbe2ea" stroke-width="1" fill="none"/>
+<text x="648" y="122" font-size="14" fill="#24354c" font-weight="bold">1st</text>
+<text x="808" y="122" font-size="14" fill="#24354c" text-anchor="end" font-weight="bold">548</text>
+<text x="648" y="152" font-size="14" fill="#24354c">2nd</text>
+<text x="808" y="152" font-size="14" fill="#24354c" text-anchor="end">564</text>
+<text x="648" y="182" font-size="14" fill="#24354c">3rd</text>
+<text x="808" y="182" font-size="14" fill="#24354c" text-anchor="end">580</text>
+<text x="648" y="212" font-size="14" fill="#24354c">4th</text>
+<text x="808" y="212" font-size="14" fill="#24354c" text-anchor="end">580</text>
+<text x="24" y="368" font-size="13" fill="#5b6b80">A signature is one chain signature plus the hashes on the path to the root.</text>
+<text x="24" y="388" font-size="13" fill="#5b6b80">The first key sits right under the root, so its path is one hash.</text>
+</g>
+</svg>

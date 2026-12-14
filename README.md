@@ -212,6 +212,7 @@ questions for each variant.
 
 ## Further reading
 
+- [HD-SHRINCS explained](docs/EXPLAINER.md) introduces SHRINCS and the wallet with diagrams.
 - [Wallet specification](docs/SPEC.md) covers address derivation, signing and verification.
 - [Recovery](docs/RECOVERY.md) explains which state the seed can recover.
 - [Run the examples](docs/RUN.md) gives the commands for the Python prototype.
