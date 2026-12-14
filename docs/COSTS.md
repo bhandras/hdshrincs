@@ -51,21 +51,28 @@ A whole payment, one input and two outputs:
 
 ### What if the signer sends addresses in advance?
 
-Suppose a watch-only wallet issues 1,000 addresses. The signer can send
-32-byte P2MR roots for independent keys, replenish that list on request,
-or hand over one HD-SHRINCS view key. Assume a shared network and encoding,
-an intact signing record and one signature per address that spends.
+A signer can refill an address list whenever it signs. If the wallet runs out
+between signing sessions, it needs another contact to issue a fresh address.
+A view key lets it keep issuing addresses even after the last anchor is taken.
 
-| Strategy | Initial transfer | Further signer contacts to issue 1,000 | Total transferred | First witness |
+For 1,000 independent SHRINCS addresses, the signer generates 1,000 stateless
+roots. The example pool uses four stateless roots and 64 stateful anchors.
+It saves signer work at setup, but every first spend costs more. A fallback
+also links spends that reveal the same key.
+
+The table assumes 1,000 addresses, a shared network and encoding, an intact
+signing record and one signature per address that spends.
+
+| Strategy | Initial transfer | Refills after setup | Total transferred | First witness |
 |---|---:|---:|---:|---:|
 | Independent roots upfront | 32,000 B | 0 | 32,000 B | 607 B estimated |
 | Independent roots in batches of 64 | 2,048 B | 15 | 32,000 B | 607 B estimated |
 | View key with 64 anchors and 4 fallback keys | 1,125 B | 0 | 1,125 B | 753 B or 5,886 B |
 
-The last batch contains 40 roots. If the signer stays offline, the first
-batch alone covers only 64 addresses. Each strategy still needs the signer
-to spend. For rescans keep the issued index range, including gaps. A list
-also needs the roots or access to the signer to regenerate them.
+The last batch contains 40 roots. The 15 refills only require extra signer
+contacts when they cannot wait for the next signing session. For rescans,
+keep the issued index range, including gaps. A list also needs the roots
+or access to the signer to regenerate them.
 
 At 36 raw roots the view key uses fewer transfer bytes. Independent keys
 still have the smaller first witness. Even with the same pool, **how many
