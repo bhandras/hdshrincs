@@ -2,9 +2,11 @@
 import collections
 import hashlib
 import itertools
+import random
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from hdshrincs import pool as hd
@@ -85,9 +87,14 @@ class Pool(unittest.TestCase):
         for a, b in itertools.combinations(seen, 2):
             self.assertFalse(a & b)
 
-    def test_revealed_position_is_uniform(self):
-        # Half-fill a pool, then look at the leaf position j of later spends.
-        # A position-dependent rule ("first free") would push j away from 0.
+    @patch.object(hd, "secrets")
+    def test_revealed_position_is_uniform(self, pool_secrets):
+        # Replay the same draws so sampling noise can't randomly fail CI.
+        # Only the pool's choice of a free candidate is under test here.
+        pool_secrets.randbelow.side_effect = random.Random(0).randrange
+
+        # After half the anchors are taken, always picking the first free
+        # candidate would still favor early positions in the witness.
         counts = collections.Counter()
         for account in range(20, 26):
             cold = hd.Signer(SEED, n=64, k=8, depth=1, account=account, create=True)

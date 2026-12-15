@@ -24,8 +24,8 @@ The [proofs](PROOFS.md) also differ across formats.
 ## Eight candidate anchors per address
 
 For address 7, the watch-only wallet picks eight distinct anchors
-from a pool of `N`. Each anchor is a small tree of one-time keys.
-Another address may pick some of the same trees.
+from a pool of `N`. Each anchor is a small tree of one-time keys with
+its own public seed. Another address may pick some of the same trees.
 
 To keep the same candidate from producing the same leaf hash twice,
 the wallet adds a 16-byte **blind** to each script. It derives the
@@ -77,6 +77,36 @@ parameters. Verification still calls `shrincs_verify` unchanged.
 | WOTS-TW | `w = 16` |
 | Draft signature budget | 2^40 signatures per stateless key |
 
+### The view key and public seeds
+
+The [view key](SPEC.md#1-export-a-view-key) starts with one byte
+for `K`, 32 for `C` and two each for `N` and `M`. Next come the
+anchor roots, then the stateless roots. The entire key takes
+`37 + 16(N + M)` bytes. There's no proof root.
+
+The wallet can reconstruct every public seed from the chain code
+`C`. It uses a different label for each kind of key, so even
+anchor 2 and stateless key 2 get separate seeds.
+
+| Key | Public seed | Root |
+|---|---|---|
+| Anchor `a` | `PRF(C, "pkseed", u32(a))[:16]` | Anchor root number `a` |
+| Stateless key `m` | `PRF(C, "slseed", u32(m))[:16]` | Stateless root number `m` |
+
+SHRINCS uses the public seed in every hash in a key's trees.
+Giving each key its own seed keeps those hashes separate, just as
+if the signer had generated the keys independently.
+
+The same key can appear in many addresses. About `K/N` of addresses
+include a given anchor and about `1/M` include a given stateless
+key. Addresses that share a key use the same public seed and root
+but different blinds, so their script hashes differ.
+
+A spend reveals just the key it uses. An anchor's public seed
+appears only in spends from the one address that claimed it.
+A stateless key's seed appears in every fallback that uses that
+key, which [links those spends](#what-a-fallback-reveals).
+
 ### The leaf
 
 Both kinds of script use the same 69-byte CHECKSIGMUX template
@@ -100,11 +130,6 @@ keys from `shrincs_keygen`. HD-SHRINCS generates the components
 separately and relies on the paper's “Disabled slots” assumption.
 
 #### How the wallet picks a fallback key
-
-The [view key](SPEC.md#1-export-a-view-key) starts with one byte
-for `K`, 32 for `C` and two each for `N` and `M`. Next come the
-anchor roots, then the stateless roots. The entire key takes
-`37 + 16(N + M)` bytes. There's no proof root.
 
 For address `i` the wallet derives three values.
 
@@ -181,7 +206,9 @@ The [lab reference](LAB.md) gives both encodings.
 
 The signer keeps the anchor secrets and the fallback authority `a`.
 It publishes `K`, a 32-byte chain code `C`, a 16-byte fallback root
-`R` and `N` anchor roots of 16 bytes each.
+`R` and `N` anchor roots of 16 bytes each. As in the hash-only
+wallet, the viewer can derive the public seed for anchor `t` as
+`PRF(C, "pkseed", u32(t))[:16]`, so the view key omits the seeds.
 
 Each anchor is the stateful part of SHRINCS, a small unbalanced tree
 of WOTS+C leaves built and signed with the reference code. To get
@@ -221,8 +248,9 @@ flowchart TD
    Choosing by key contents can bias the order of revealed seeds.
    The prototype samples uniformly among free candidates.
 2. Sign `D_i || message` with the anchor's next leaf.
-3. Send the position `j`, salt, anchor seed, blind, anchor root,
-   signature, Merkle siblings and fallback leaf in the witness.
+3. Send the position `j`, salt, the anchor's public seed, blind,
+   anchor root, signature, Merkle siblings and fallback leaf in the
+   witness.
 
 The verifier rebuilds the leaf, follows the path and checks the
 result against `D_i`. It then calls `shrincs_verify` with the key

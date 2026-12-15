@@ -120,10 +120,10 @@ def plain_shrincs():
     s.save("plain-shrincs.svg")
 
 
-def key_fields(s, y, stateless, stateful):
+def key_fields(s, y, stateless, stateful, seed="Public seed", size=21):
     """Draw the three fields in wire order, shading only active roots."""
     for i, (label, fill, stroke) in enumerate((
-        ("Public seed", PANEL, LINE),
+        (seed, PANEL, LINE),
         (stateless, BROWN_T, BROWN),
         (stateful, TEAL_T, TEAL),
     )):
@@ -131,19 +131,20 @@ def key_fields(s, y, stateless, stateful):
             label, fill, stroke = "16 zero bytes", "white", LINE
         x = 24 + i * 184
         s.rect(x, y, 184, 50, fill, stroke, 0)
-        s.text(x + 92, y + 32, label, 21, INK, "middle", True)
+        s.text(x + 92, y + 32, label, size, INK, "middle", True)
 
 
 def key():
     """Compare the public key in each script with the draft key format."""
     s = Svg(365, "Ordinary SHRINCS and the two key formats in address 7")
-    for y, title, sl, sf in (
-        (36, "Ordinary SHRINCS key", "Stateless root", "Stateful root"),
-        (150, "Address 7 · anchor 12", None, "Stateful root"),
-        (264, "Address 7 · fallback key 2", "Stateless root", None),
+    # Each key in the pool has its own public seed, so name its owner.
+    for y, title, seed, sl, sf in (
+        (36, "Ordinary SHRINCS key", "Public seed", "Stateless root", "Stateful root"),
+        (150, "Address 7 · anchor 12", "Anchor 12 seed", None, "Stateful root"),
+        (264, "Address 7 · fallback key 2", "Key 2 seed", "Stateless root", None),
     ):
         s.text(24, y, title, 23, bold=True)
-        key_fields(s, y + 16, sl, sf)
+        key_fields(s, y + 16, sl, sf, seed, 19)
     s.save("shrincs-key.svg")
 
 
@@ -240,23 +241,28 @@ def tree():
 
 def viewkey():
     """Account for each byte in the watch-only export."""
-    s = Svg(364, "The signer sends a 1,125-byte view key and keeps its secrets and counters")
+    s = Svg(390, "The signer sends a 1,125-byte view key and keeps its secrets and counters")
     s.text(24, 43, "Signer", 25, bold=True)
     s.line(136, 35, 296, 35, MUTED, 2.5, arrow=True)
     s.text(576, 43, "Watch-only wallet", 25, INK, "end", True)
-    s.rect(24, 76, 552, 260, "white", GRID, 12, 2)
-    for i, (label, value, color) in enumerate((
-        ("64 anchor roots", "1,024 B", TEAL),
-        ("4 fallback roots", "64 B", BROWN),
-        ("Chain code", "32 B", INK),
-        ("Pool parameters", "5 B", INK),
-    )):
-        y = 115 + i * 43
+    s.rect(24, 76, 552, 286, "white", GRID, 12, 2)
+    # The view key lists no public seeds: the wallet derives them from the chain code.
+    y = 115
+    for label, value, color, note in (
+        ("64 anchor roots", "1,024 B", TEAL, None),
+        ("4 fallback roots", "64 B", BROWN, None),
+        ("Chain code", "32 B", INK, "Gives every key its own public seed"),
+        ("Pool parameters", "5 B", INK, None),
+    ):
         s.text(48, y, label, 22, color)
         s.text(552, y, value, 22, color, "end", True)
-    s.line(48, 269, 552, 269, GRID, 2)
-    s.text(48, 312, "View key", 25, bold=True)
-    s.text(552, 312, "1,125 B", 25, INK, "end", True)
+        if note:
+            y += 26
+            s.text(48, y, note, 18, MUTED)
+        y += 43
+    s.line(48, 295, 552, 295, GRID, 2)
+    s.text(48, 338, "View key", 25, bold=True)
+    s.text(552, 338, "1,125 B", 25, INK, "end", True)
     s.save("view-key.svg")
 
 
