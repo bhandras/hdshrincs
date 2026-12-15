@@ -28,11 +28,14 @@ addresses per account, each committing to several keys from the pool.
 
 In the [example below](#example-usage), the signer creates 64 small
 trees of one-time signing keys, called **anchors**, and four stateless
-fallback keys. Their public roots, a chain code and the pool parameters
-make up the 1,125-byte view key.
+fallback keys. Every anchor and every fallback key has its own public
+seed (`pk_seed`). The view key holds each key's 16-byte root, a chain
+code and the pool parameters, 1,125 bytes in all. It doesn't list the
+public seeds: the wallet derives each one from the chain code and the
+key's number.
 
-For each address index, the watch-only wallet uses the view key to
-select eight candidate anchors and one fallback key. It builds a
+For each address index, the watch-only wallet uses the chain code to
+pick eight candidate anchors and one fallback key. It builds a
 Pay to Merkle Root (P2MR) output with one script per choice. Each
 script includes a 16-byte value specific to that address and script,
 so a shared key looks different in each commitment.
@@ -120,8 +123,8 @@ record lives in memory and disappears when the program exits. To
 keep it across runs, pass `store=state.FileStore(path)` and set
 `create=True` only when creating a new wallet.
 
-**Never restore a used seed with `create=True`.** That starts the
-counters over and can cause the signer to reuse a one-time key.
+**Never restore a used wallet seed with `create=True`.** That starts
+the counters over and can cause the signer to reuse a one-time key.
 If the record is gone, use `restored=True` as in the second spend.
 The [restore example](examples/07_bip39_restore.py) shows what can
 go wrong.
@@ -149,7 +152,8 @@ address-specific value and the script instructions that carry it.
 
 With eight candidates per address, each extra anchor adds 16 bytes
 to the view key and nothing to the witness. For `N` anchors and `M`
-fallback keys, the view key takes `37 + 16(N + M)` bytes.
+fallback keys, the view key takes `37 + 16(N + M)` bytes: 37 bytes of
+chain code and parameters, then one 16-byte root per key.
 
 The [measurements](docs/COSTS.md) cover whole transactions, fee
 bumps and how often the wallet needs the fallback.
@@ -172,7 +176,10 @@ that reveal it.
 ### What can an observer link?
 
 Anyone with the view key can track the whole account. Other
-observers see which keys the signer reveals on-chain.
+observers see only the keys the signer reveals on-chain. An unspent
+output shows a single 32-byte root. A spend reveals the one script it
+uses, including that key's public seed and root. The other scripts
+stay hidden behind hashes.
 
 Take addresses 7 and 14 again. They share three candidates, yet
 on the fast path each reveals a different anchor. If both fall

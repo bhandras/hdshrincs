@@ -36,7 +36,9 @@ coins are spent.
 An ordinary SHRINCS key gives the signer two ways to sign. Both
 signatures verify against the same 48-byte public key, which holds a
 public seed and two tree roots. A root is a single hash that commits to
-all the public keys in a tree.
+all the public keys in a tree. SHRINCS feeds the public seed into every
+hash in the key's trees, so hashing work aimed at one key doesn't carry
+over to a key with a different seed.
 
 ![One SHRINCS key pair supports two paths. With a trusted counter and an
 unused key, the signer can sign statefully. After losing the counter it
@@ -176,13 +178,19 @@ the signer gave it the public roots of all 64 anchors and four fallback
 keys, along with a 32-byte chain code. The chain code determines which
 keys go into each address.
 
-Together with five bytes of parameters, these make up the 1,125-byte
-**view key**. Anyone who has it can track the whole account, but it
-contains no signing secrets.
+Every one of those 68 keys also has its own public seed. The view key
+doesn't list the seeds, because the wallet derives each one from the
+chain code and the key's number. That's why each key adds only its
+16-byte root.
 
-![The signer keeps the seed and signing records. The view key contains
-1,024 bytes of anchor roots, 64 bytes of fallback roots, 32 bytes of
-chain code and five bytes of parameters.](img/view-key.svg)
+Together with five bytes of parameters, the roots and chain code make
+up the 1,125-byte **view key**. Anyone who has it can track the whole
+account, but it contains no signing secrets.
+
+![The signer keeps the wallet seed and signing records. The view key
+contains 1,024 bytes of anchor roots, 64 bytes of fallback roots, 32
+bytes of chain code and five bytes of parameters. The chain code gives
+every key its own public seed.](img/view-key.svg)
 
 The wallet assigns each address a 32-bit index, giving it up to 2³²
 addresses per account. For index `7`, it uses HMAC-SHA256 with the chain
@@ -233,12 +241,15 @@ OP_CHECKSIG
 ```
 
 The second push contains a one-byte scheme flag and a 48-byte SHRINCS
-public key. Only one of the two root fields is active in each script.
-The candidate script sets the stateless root (`sl_root`) to zero. The
+public key. Its `pk_seed` is the public seed of the script's own key:
+anchor 12's in the candidate script, fallback key 2's in the fallback
+script. Only one of the two root fields is active in each script. The
+candidate script sets the stateless root (`sl_root`) to zero. The
 fallback script sets the stateful root (`sf_root`) to zero.
 
-![An ordinary SHRINCS key has both roots. Anchor 12's script uses only
-its stateful root. The script for fallback key 2 uses only its stateless
+![An ordinary SHRINCS key has a public seed and both roots. Anchor 12's
+script has anchor 12's seed and only its stateful root. The script for
+fallback key 2 has key 2's seed and only its stateless
 root.](img/shrincs-key.svg)
 
 The [wallet specification](SPEC.md#2-derive-an-output)
@@ -285,7 +296,7 @@ transaction structure can still link payments independently of the keys.
 
 ### What survives a restore?
 
-With the seed and original wallet parameters, the signer can rebuild
+With the wallet seed and original parameters, the signer can rebuild
 the same view key. Restoring from backup words also requires any
 passphrase used to create the wallet.
 
@@ -295,8 +306,8 @@ outputs on the blockchain. For a full rescan it helps to keep the range
 of indices the wallet issued, including gaps. The [prototype][recovery]
 derives the scripts but leaves scanning to the wallet.
 
-The seed tells us nothing about which anchors we assigned or how far
-their counters advanced.
+The wallet seed tells us nothing about which anchors we assigned or
+how far their counters advanced.
 
 Could we reconstruct the counters by scanning the blockchain? Suppose
 we signed the fee bump for address 7, but the original transaction
@@ -417,6 +428,9 @@ review.
   the signer reserves for one address on its first fast spend.
 - [Blind](SPEC.md#2-derive-an-output). A value added to a script so that
   two addresses using the same key have different script hashes.
+- [Chain code](SPEC.md#1-export-a-view-key). A 32-byte value in the
+  view key. The wallet uses it to derive every key's public seed and
+  each address's candidates, fallback key and blinds.
 - [Control block](https://bips.dev/360/). The part of a script spend
   that carries the leaf version and the hashes needed to reconstruct the
   output root in P2MR.
@@ -426,6 +440,9 @@ review.
   message.
 - [P2MR](https://bips.dev/360/). Pay to Merkle Root, a proposed Bitcoin
   output that commits to a tree of spending scripts.
+- [Public seed](SPEC.md#1-export-a-view-key). The 16-byte `pk_seed` at
+  the start of a SHRINCS public key. Every hash in the key's trees takes
+  it as input. Each anchor and fallback key has its own.
 - [SHRINCS][shrincs]. Short for *Shrunken SPHINCS*, a proposed
   hash-based signature scheme for Bitcoin.
 - [Stateful and stateless signing][paths]. Stateful signing needs a
