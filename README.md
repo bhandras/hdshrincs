@@ -42,8 +42,11 @@ Pay to Merkle Root (P2MR) output with one script per choice. Each
 script includes a 16-byte value specific to that address and script,
 so a shared key looks different in each commitment.
 
-Even after a payment arrives, the signer hasn't reserved an anchor
-for that address.
+The watch-only wallet issues addresses without the signer, so it
+can't reserve anchors for them. Even after a payment arrives, no
+anchor belongs to the address. The signer claims one of the
+address's candidates the first time it signs for the address with
+an anchor. Addresses that are never spent from use no anchor.
 
 Take [addresses 7 and 14](docs/EXPLAINER.md#two-addresses-one-pool).
 Both list anchor 12. When we first spend from address 7, the signer
@@ -120,10 +123,12 @@ assert hd.verify(output, txc, witness)
 print(p2mr.witness_size(witness))  # 5886
 ```
 
-The signer records each one-time key before using it. Here the
-record lives in memory and disappears when the program exits. To
-keep it across runs, pass `store=state.FileStore(path)` and set
-`create=True` only when creating a new wallet.
+The signer keeps a small record: for each anchor in use, the address
+it belongs to and its next one-time key. It saves the record before
+signing with an anchor. Here the record lives in memory and disappears
+when the program exits. To keep it across runs, pass
+`store=state.FileStore(path)` and set `create=True` only when
+creating a new wallet.
 
 **Never restore a used wallet seed with `create=True`.** That starts
 the counters over and can cause the signer to reuse a one-time key.

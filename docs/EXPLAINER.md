@@ -112,11 +112,12 @@ The first spend from address 7 used the first key in anchor 12. If we
 raise the fee by signing a replacement transaction, we use the second.
 The next time we sign for address 7, we'll need the third.
 
-That's what **stateful** means here. The signer keeps a counter for
-each anchor so it knows which one-time key to use next. Before it signs,
-it saves the updated counter to disk. A crash between those two steps
-can cost us an unused key. That's preferable to using the same key
-twice, which could let someone forge a signature.
+That's what **stateful** means here. For each anchor it has used, the
+signer records two things: the address the anchor belongs to and a
+counter for the next one-time key. Before it signs, it saves the
+updated record to disk. A crash between those two steps can cost us an
+unused key. That's preferable to using the same key twice, which could
+let someone forge a signature.
 
 If we use all four keys, or lose track of which ones we've used, address
 7 still has its stateless fallback.
