@@ -28,25 +28,23 @@ addresses per account, each committing to several keys from the pool.
 
 In the [example below](#example-usage), the signer creates 64 small
 trees of one-time signing keys, called **anchors**, and four stateless
-fallback keys. Every anchor and every fallback key has its own public
-seed (`pk_seed`). The view key holds each key's 16-byte root, a chain
-code and the pool parameters, 1,125 bytes in all. It doesn't list the
-public seeds: the wallet derives each one from the chain code and the
-key's number.
+fallback keys. Each of these 68 keys has its own public seed
+(`pk_seed`), which the watch-only wallet derives from the chain
+code, the kind of key and its number. That leaves just one 16-byte
+root per key to store. Together with the chain code and pool
+parameters, the view key takes 1,125 bytes.
 
-For each address index, the watch-only wallet uses the chain code to
-pick eight candidate anchors and one fallback key. Every address draws
-on the same pool, so a key and its public seed appear in many
-addresses. Two keys never share a seed. The wallet builds a
-Pay to Merkle Root (P2MR) output with one script per choice. Each
-script includes a 16-byte value specific to that address and script,
-so a shared key looks different in each commitment.
+For each address index, the wallet uses the chain code to pick
+eight candidate anchors and one fallback key. It builds a Pay to
+Merkle Root (P2MR) output with one script per choice. Two addresses
+can pick the same key and therefore use the same public seed. A
+16-byte value specific to each address and script keeps the script
+hashes distinct.
 
-The watch-only wallet issues addresses without the signer, so it
-can't reserve anchors for them. Even after a payment arrives, no
-anchor belongs to the address. The signer claims one of the
-address's candidates the first time it signs for the address with
-an anchor. Addresses that are never spent from use no anchor.
+The watch-only wallet issues addresses and receives payments
+without consulting the signer. Only the signer can reserve an
+anchor, and it waits until the first fast spend. An address we
+never spend from uses no anchor.
 
 Take [addresses 7 and 14](docs/EXPLAINER.md#two-addresses-one-pool).
 Both list anchor 12. When we first spend from address 7, the signer
@@ -123,10 +121,10 @@ assert hd.verify(output, txc, witness)
 print(p2mr.witness_size(witness))  # 5886
 ```
 
-The signer keeps a small record: for each anchor in use, the address
-it belongs to and its next one-time key. It saves the record before
-signing with an anchor. Here the record lives in memory and disappears
-when the program exits. To keep it across runs, pass
+For each anchor in use, the signer records which address it belongs
+to and which one-time key comes next. It updates that record before
+signing. Here the record lives in memory and disappears when the
+program exits. To keep it across runs, pass
 `store=state.FileStore(path)` and set `create=True` only when
 creating a new wallet.
 
@@ -158,9 +156,9 @@ address-specific value and the script instructions that carry it.
 | HD-SHRINCS, hash-only fallback | 5,886 B | 1,512.50 vB |
 
 With eight candidates per address, each extra anchor adds 16 bytes
-to the view key and nothing to the witness. For `N` anchors and `M`
-fallback keys, the view key takes `37 + 16(N + M)` bytes: 37 bytes of
-chain code and parameters, then one 16-byte root per key.
+to the view key and nothing to the witness. The chain code and pool
+parameters take 37 bytes. Add one 16-byte root for each of the `N`
+anchors and `M` fallback keys and the total is `37 + 16(N + M)` bytes.
 
 The [measurements](docs/COSTS.md) cover whole transactions, fee
 bumps and how often the wallet needs the fallback.
@@ -182,18 +180,18 @@ that reveal it.
 
 ### What can an observer link?
 
-Anyone with the view key can track the whole account. Other
-observers see only the keys the signer reveals on-chain. An unspent
-output shows a single 32-byte root. A spend reveals the one script it
-uses, including that key's public seed and root. The other scripts
-stay hidden behind hashes.
+Anyone with the view key can track the whole account. On-chain,
+an unspent output shows only a 32-byte root. A spend reveals the
+script it uses, including the key's public seed and root. The other
+scripts stay hidden behind hashes.
 
-Take addresses 7 and 14 again. They share three candidates, yet
-on the fast path each reveals a different anchor. An anchor serves
-only one address, so its public seed shows up in that address's
-spends alone. Both addresses also use fallback key 2. If both fall
-back, anyone can see key 2's seed and root in both witnesses.
-Amounts, timing and transaction history can also link payments.
+Take addresses 7 and 14 again. They share three candidates, but
+each anchor can serve only one address. If address 7 claims anchor
+12, only spends from address 7 will reveal that anchor's public seed.
+
+Both addresses also list fallback key 2. If both fall back, anyone
+can see the same public seed and root in the two witnesses. Amounts,
+timing and transaction history can also link payments.
 
 ### What happens when the pool runs out?
 

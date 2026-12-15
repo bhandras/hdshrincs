@@ -84,26 +84,28 @@ for `K`, 32 for `C` and two each for `N` and `M`. Next come the
 anchor roots, then the stateless roots. The entire key takes
 `37 + 16(N + M)` bytes. There's no proof root.
 
-The view key carries no public seeds. Every key in the pool has its
-own, and the wallet derives it from `C`.
+The wallet can reconstruct every public seed from the chain code
+`C`. It uses a different label for each kind of key, so even
+anchor 2 and stateless key 2 get separate seeds.
 
 | Key | Public seed | Root |
 |---|---|---|
 | Anchor `a` | `PRF(C, "pkseed", u32(a))[:16]` | Anchor root number `a` |
 | Stateless key `m` | `PRF(C, "slseed", u32(m))[:16]` | Stateless root number `m` |
 
-A seed is unique to its key, not to an address. Addresses share keys,
-so anchor `a`'s seed sits in every address that picks `a`, about `K/N`
-of all addresses. Stateless key `m`'s seed sits in about `1/M` of
-them. Each copy has its own blind, so the script hashes that spends
-reveal never match. A spend reveals one key in full. An anchor serves
-one address, so its seed appears in that address's spends only. A
-stateless key's seed appears in every fallback that uses the key,
-which [links those spends](#what-a-fallback-reveals).
+SHRINCS uses the public seed in every hash in a key's trees.
+Giving each key its own seed keeps those hashes separate, just as
+if the signer had generated the keys independently.
 
-SHRINCS feeds the public seed into every hash in a key's trees, so
-separate seeds keep each key's hashes apart, as they would be for
-independently generated keys.
+The same key can appear in many addresses. About `K/N` of addresses
+include a given anchor and about `1/M` include a given stateless
+key. Addresses that share a key use the same public seed and root
+but different blinds, so their script hashes differ.
+
+A spend reveals just the key it uses. An anchor's public seed
+appears only in spends from the one address that claimed it.
+A stateless key's seed appears in every fallback that uses that
+key, which [links those spends](#what-a-fallback-reveals).
 
 ### The leaf
 
@@ -205,8 +207,8 @@ The [lab reference](LAB.md) gives both encodings.
 The signer keeps the anchor secrets and the fallback authority `a`.
 It publishes `K`, a 32-byte chain code `C`, a 16-byte fallback root
 `R` and `N` anchor roots of 16 bytes each. As in the hash-only
-wallet, anchor `t` has its own public seed,
-`PRF(C, "pkseed", u32(t))[:16]`, so the view key needs no seeds.
+wallet, the viewer can derive the public seed for anchor `t` as
+`PRF(C, "pkseed", u32(t))[:16]`, so the view key omits the seeds.
 
 Each anchor is the stateful part of SHRINCS, a small unbalanced tree
 of WOTS+C leaves built and signed with the reference code. To get

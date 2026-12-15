@@ -96,9 +96,9 @@ Anyone who receives this view key can track the account.
 ```
 
 Each root is 16 bytes. The view key takes `37 + 16(N + M)` bytes.
-It carries no public seeds. Each key has its own, and anyone with `C`
-derives it as above. Addresses share keys, so every address that picks
-a key carries that key's seed.
+The wallet derives each key's public seed from `C`, so the view
+key omits the seeds. Whenever two addresses select the same key,
+their scripts use the same public seed for that key.
 
 ## 2. Derive an output
 
@@ -114,10 +114,10 @@ For address index `0 <= i < 2^32`, use the view key alone.
    `PRF(C, "blind", u32(i) || [j])`. For the fallback use
    `PRF(C, "slblind", u32(i))[:16]`. These values make the leaf commitments
    address-specific even when two addresses share a candidate.
-4. Build one script per candidate and one for the fallback. Each uses
-   its own key's public seed, `PRF(C, "pkseed", u32(a))[:16]` for
-   anchor `a` or `PRF(C, "slseed", u32(t))[:16]` for fallback key `t`,
-   and the following 69-byte template.
+4. Use the 69-byte template below for each candidate and for the
+   fallback. Set `pk_seed` to `PRF(C, "pkseed", u32(a))[:16]` for
+   anchor `a` and to `PRF(C, "slseed", u32(t))[:16]` for fallback
+   key `t`.
 
 ```text
 <blind> OP_DROP <flag || pk_seed || sl_root || sf_root> OP_CHECKSIG

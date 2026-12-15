@@ -13,9 +13,10 @@ check the example parameters and transaction sizes.
 ## View key
 
 A BIP32 xpub takes 78 bytes however many addresses you derive.
-An HD-SHRINCS view key grows with the pool. Each root takes 16 bytes.
-The wallet derives each key's public seed from the chain code, so the
-view key needs only one root per key.
+An HD-SHRINCS view key grows with the pool. Since the wallet can
+derive each key's public seed from the chain code, adding a key
+costs just 16 bytes for its root.
+
 With `N` anchors and `M` stateless keys, the hash-only wallet needs
 `37 + 16(N + M)` bytes. The native format takes `49 + 16N` bytes.
 

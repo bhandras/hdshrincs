@@ -36,9 +36,11 @@ coins are spent.
 An ordinary SHRINCS key gives the signer two ways to sign. Both
 signatures verify against the same 48-byte public key, which holds a
 public seed and two tree roots. A root is a single hash that commits to
-all the public keys in a tree. SHRINCS feeds the public seed into every
-hash in the key's trees, so hashing work aimed at one key doesn't carry
-over to a key with a different seed.
+all the public keys in a tree.
+
+Every hash in those trees takes the public seed as an input. That
+way, the work of hashing through one tree doesn't carry over to a
+key with a different seed.
 
 ![One SHRINCS key pair supports two paths. With a trusted counter and an
 unused key, the signer can sign statefully. After losing the counter it
@@ -112,12 +114,14 @@ The first spend from address 7 used the first key in anchor 12. If we
 raise the fee by signing a replacement transaction, we use the second.
 The next time we sign for address 7, we'll need the third.
 
-That's what **stateful** means here. For each anchor it has used, the
-signer records two things: the address the anchor belongs to and a
-counter for the next one-time key. Before it signs, it saves the
-updated record to disk. A crash between those two steps can cost us an
-unused key. That's preferable to using the same key twice, which could
-let someone forge a signature.
+That's what **stateful** means here. For each anchor in use, the
+signer keeps track of which address claimed it and which one-time
+key comes next. Before signing, it advances the counter and saves
+the updated record to disk.
+
+A crash at that point can cost us an unused key. That's preferable
+to using the same key twice, which could let someone forge a
+signature.
 
 If we use all four keys, or lose track of which ones we've used, address
 7 still has its stateless fallback.
@@ -174,18 +178,18 @@ keys are at the same depth, so their signatures are the same size.
 
 ## How the wallet builds address 7
 
-How did the wallet pick those eight candidates for address 7? At setup,
-the signer gave it the public roots of all 64 anchors and four fallback
-keys, along with a 32-byte chain code. The chain code determines which
-keys go into each address.
+At setup, the signer gave the watch-only wallet the roots of all
+64 anchors and four fallback keys, along with a 32-byte chain code.
+The wallet uses that chain code both to pick the keys for an
+address and to derive each key's public seed.
 
-Every one of those 68 keys also has its own public seed. The view key
-doesn't list the seeds, because the wallet derives each one from the
-chain code and the key's number. That's why each key adds only its
-16-byte root.
+For instance, to get anchor 12's public seed, the wallet needs the
+chain code, the label `pkseed` and the number 12. For fallback key 2
+it uses `slseed` and the number 2. That saves the signer from
+sending 68 public seeds. Each key adds just its 16-byte root.
 
-Together with five bytes of parameters, the roots and chain code make
-up the 1,125-byte **view key**. Anyone who has it can track the whole
+The roots, chain code and five bytes of parameters make up the
+1,125-byte **view key**. Anyone who has it can track the whole
 account, but it contains no signing secrets.
 
 ![The signer keeps the wallet seed and signing records. The view key
@@ -220,13 +224,12 @@ transaction's **witness**. The other eight scripts stay hidden.
 
 ### Why does each script need a blind?
 
-It turns out that addresses 7 and 14 share more than three anchors.
-They also use the **same fallback key**, number 2.
+Addresses 7 and 14 share three anchors and **fallback key 2**.
+Both scripts for anchor 12 use its public seed and root. The same
+goes for the two fallback scripts, which use key 2's seed and root.
 
-So both addresses contain key 2's public seed and root, just as both
-contain anchor 12's. Each seed belongs to exactly one key, but a key
-brings its seed into every address that picks it. With four fallback
-keys, each fallback seed sits in about a quarter of all addresses.
+With only four fallback keys, roughly a quarter of all addresses
+include key 2.
 
 Without a blind, the two fallback scripts would be identical, so the
 last hash in each witness would match. An observer could link the two
@@ -246,12 +249,12 @@ drops it before checking the signature.
 OP_CHECKSIG
 ```
 
-The second push contains a one-byte scheme flag and a 48-byte SHRINCS
-public key. Its `pk_seed` is the public seed of the script's own key:
-anchor 12's in the candidate script, fallback key 2's in the fallback
-script. Only one of the two root fields is active in each script. The
-candidate script sets the stateless root (`sl_root`) to zero. The
-fallback script sets the stateful root (`sf_root`) to zero.
+The second push contains a one-byte scheme flag and a 48-byte
+SHRINCS public key. The `pk_seed` field belongs to the key in that
+script. For address 7, the script for anchor 12 uses that anchor's
+public seed and sets the stateless root (`sl_root`) to zero. The
+fallback script uses key 2's public seed and sets the stateful root
+(`sf_root`) to zero.
 
 ![An ordinary SHRINCS key has a public seed and both roots. Anchor 12's
 script has anchor 12's seed and only its stateful root. The script for
