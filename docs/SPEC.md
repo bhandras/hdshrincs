@@ -97,7 +97,8 @@ Anyone who receives this view key can track the account.
 
 Each root is 16 bytes. The view key takes `37 + 16(N + M)` bytes.
 It carries no public seeds. Each key has its own, and anyone with `C`
-derives it as above.
+derives it as above. Addresses share keys, so every address that picks
+a key carries that key's seed.
 
 ## 2. Derive an output
 

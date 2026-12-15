@@ -222,6 +222,11 @@ transaction's **witness**. The other eight scripts stay hidden.
 It turns out that addresses 7 and 14 share more than three anchors.
 They also use the **same fallback key**, number 2.
 
+So both addresses contain key 2's public seed and root, just as both
+contain anchor 12's. Each seed belongs to exactly one key, but a key
+brings its seed into every address that picks it. With four fallback
+keys, each fallback seed sits in about a quarter of all addresses.
+
 Without a blind, the two fallback scripts would be identical, so the
 last hash in each witness would match. An observer could link the two
 spends even though we picked different anchors and never used the

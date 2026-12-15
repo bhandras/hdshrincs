@@ -35,7 +35,9 @@ public seeds: the wallet derives each one from the chain code and the
 key's number.
 
 For each address index, the watch-only wallet uses the chain code to
-pick eight candidate anchors and one fallback key. It builds a
+pick eight candidate anchors and one fallback key. Every address draws
+on the same pool, so a key and its public seed appear in many
+addresses. Two keys never share a seed. The wallet builds a
 Pay to Merkle Root (P2MR) output with one script per choice. Each
 script includes a 16-byte value specific to that address and script,
 so a shared key looks different in each commitment.
@@ -182,9 +184,11 @@ uses, including that key's public seed and root. The other scripts
 stay hidden behind hashes.
 
 Take addresses 7 and 14 again. They share three candidates, yet
-on the fast path each reveals a different anchor. If both fall
-back, anyone can see key 2 in both witnesses. Amounts, timing and
-transaction history can also link payments.
+on the fast path each reveals a different anchor. An anchor serves
+only one address, so its public seed shows up in that address's
+spends alone. Both addresses also use fallback key 2. If both fall
+back, anyone can see key 2's seed and root in both witnesses.
+Amounts, timing and transaction history can also link payments.
 
 ### What happens when the pool runs out?
 

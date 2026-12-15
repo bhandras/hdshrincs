@@ -92,6 +92,15 @@ own, and the wallet derives it from `C`.
 | Anchor `a` | `PRF(C, "pkseed", u32(a))[:16]` | Anchor root number `a` |
 | Stateless key `m` | `PRF(C, "slseed", u32(m))[:16]` | Stateless root number `m` |
 
+A seed is unique to its key, not to an address. Addresses share keys,
+so anchor `a`'s seed sits in every address that picks `a`, about `K/N`
+of all addresses. Stateless key `m`'s seed sits in about `1/M` of
+them. Each copy has its own blind, so the script hashes that spends
+reveal never match. A spend reveals one key in full. An anchor serves
+one address, so its seed appears in that address's spends only. A
+stateless key's seed appears in every fallback that uses the key,
+which [links those spends](#what-a-fallback-reveals).
+
 SHRINCS feeds the public seed into every hash in a key's trees, so
 separate seeds keep each key's hashes apart, as they would be for
 independently generated keys.
